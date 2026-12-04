@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg: 248 250 252;
+    --card: 255 255 255;
+    --fg: 15 23 42;
+    --muted: 100 116 139;
+    --border: 226 232 240;
+  }
+
+  .dark {
+    --bg: 9 11 16;
+    --card: 17 20 28;
+    --fg: 241 245 249;
+    --muted: 148 163 184;
+    --border: 30 41 59;
+  }
+
+  body {
+    background-color: rgb(var(--bg));
+    color: rgb(var(--fg));
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+}

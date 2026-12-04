@@ -1,0 +1,161 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum McpTransportMode {
+  STDIO
+  STREAMABLE_HTTP
+}
+
+enum McpSessionStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum AuditStatus {
+  SUCCESS
+  FAILURE
+  PARTIAL
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  memberships WorkspaceMember[]
+  mcpSessions McpSession[]
+  auditLogs   AuditLog[]
+
+  @@map("users")
+}
+
+model Workspace {
+  id                String    @id @default(uuid()) @db.Uuid
+  teamId            String    @unique @map("team_id")
+  teamName          String    @map("team_name")
+  teamDomain        String?   @map("team_domain")
+  iconUrl           String?   @map("icon_url")
+  isActive          Boolean   @default(true) @map("is_active")
+  healthStatus      String    @default("healthy") @map("health_status")
+  lastHealthCheckAt DateTime? @map("last_health_check_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  installations SlackInstallation[]
+  members       WorkspaceMember[]
+  auditLogs     AuditLog[]
+
+  @@index([isActive])
+  @@map("workspaces")
+}
+
+model SlackInstallation {
+  id               String    @id @default(uuid()) @db.Uuid
+  workspaceId      String    @map("workspace_id") @db.Uuid
+  installationId   String    @unique @map("installation_id")
+  installerUserId  String?   @map("installer_user_id")
+  botUserId        String?   @map("bot_user_id")
+  botScopes        String[]  @default([]) @map("bot_scopes")
+  userScopes       String[]  @default([]) @map("user_scopes")
+  installationType String    @default("workspace") @map("installation_type")
+  tokenExpiry      DateTime? @map("token_expiry")
+  isRevoked        Boolean   @default(false) @map("is_revoked")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  workspace      Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  encryptedToken EncryptedToken?
+
+  @@index([workspaceId, isRevoked])
+  @@map("slack_installations")
+}
+
+model EncryptedToken {
+  id                    String   @id @default(uuid()) @db.Uuid
+  installationId        String   @unique @map("installation_id") @db.Uuid
+  encryptedBotToken     String?  @map("encrypted_bot_token")
+  encryptedUserToken    String?  @map("encrypted_user_token")
+  encryptedRefreshToken String?  @map("encrypted_refresh_token")
+  encryptionVersion     Int      @default(1) @map("encryption_version")
+  botNonce              String?  @map("bot_nonce")
+  botAuthTag            String?  @map("bot_auth_tag")
+  userNonce             String?  @map("user_nonce")
+  userAuthTag           String?  @map("user_auth_tag")
+  refreshNonce          String?  @map("refresh_nonce")
+  refreshAuthTag        String?  @map("refresh_auth_tag")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  installation SlackInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+
+  @@map("encrypted_tokens")
+}
+
+model WorkspaceMember {
+  id          String        @id @default(uuid()) @db.Uuid
+  userId      String        @map("user_id") @db.Uuid
+  workspaceId String        @map("workspace_id") @db.Uuid
+  role        WorkspaceRole @default(MEMBER)
+  permissions String[]      @default(["read", "search", "write"])
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+  @@index([userId])
+  @@index([workspaceId])
+  @@map("workspace_members")
+}
+
+model McpSession {
+  id                String           @id @default(uuid()) @db.Uuid
+  userId            String           @map("user_id") @db.Uuid
+  sessionIdentifier String           @unique @map("session_identifier")
+  transportMode     McpTransportMode @default(STREAMABLE_HTTP) @map("transport_mode")
+  status            McpSessionStatus @default(ACTIVE)
+  createdAt         DateTime         @default(now()) @map("created_at")
+  lastActivityAt    DateTime         @default(now()) @map("last_activity_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@map("mcp_sessions")
+}
+
+model AuditLog {
+  id          String      @id @default(uuid()) @db.Uuid
+  userId      String?     @map("user_id") @db.Uuid
+  workspaceId String?     @map("workspace_id") @db.Uuid
+  action      String
+  toolName    String?     @map("tool_name")
+  status      AuditStatus
+  durationMs  Int?        @map("duration_ms")
+  metadata    Json?
+  createdAt   DateTime    @default(now()) @map("created_at")
+
+  user      User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([workspaceId, createdAt])
+  @@index([toolName, createdAt])
+  @@map("audit_logs")
+}

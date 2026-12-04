@@ -1,0 +1,22 @@
+{
+  "name": "slack-mcp-manager",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "db:generate": "npm --workspace=@slack-mcp/database run generate",
+    "db:migrate": "npm --workspace=@slack-mcp/database run migrate",
+    "dev:backend": "npm --workspace=@slack-mcp/backend run dev",
+    "dev:frontend": "npm --workspace=@slack-mcp/frontend run dev",
+    "dev:desktop": "npm --workspace=@slack-mcp/desktop run dev"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

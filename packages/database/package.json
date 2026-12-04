@@ -1,0 +1,22 @@
+{
+  "name": "@slack-mcp/database",
+  "version": "1.0.0",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "generate": "prisma generate",
+    "migrate": "node --env-file=../../.env ../../node_modules/prisma/build/index.js migrate deploy",
+    "migrate:dev": "node --env-file=../../.env ../../node_modules/prisma/build/index.js migrate dev"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "prisma": "^6.5.0",
+    "typescript": "^5.8.2"
+  }
+}
