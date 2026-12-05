@@ -57,7 +57,7 @@ export default function UnifiedSearchPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Unified Search</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
+        <p className="text-sm text-zinc-500 dark:text-zinc-400">
           Search across one or all authorized Slack workspaces concurrently with preserved origin.
         </p>
       </div>
@@ -67,10 +67,10 @@ export default function UnifiedSearchPage() {
           <button
             type="button"
             onClick={() => setSelectedIds([])}
-            className={`rounded-full px-3 py-1 text-xs font-medium ${
+            className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
               selectedIds.length === 0
-                ? 'bg-indigo-600 text-white'
-                : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950'
+                : 'border border-zinc-200 bg-white/50 text-zinc-700 hover:bg-zinc-100 dark:border-white/10 dark:bg-white/[0.04] dark:text-zinc-300 dark:hover:bg-white/[0.08]'
             }`}
           >
             All Workspaces
@@ -82,10 +82,10 @@ export default function UnifiedSearchPage() {
                 key={ws.id}
                 type="button"
                 onClick={() => toggleWorkspace(ws.id)}
-                className={`rounded-full px-3 py-1 text-xs font-medium ${
+                className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
                   active
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950'
+                    : 'border border-zinc-200 bg-white/50 text-zinc-700 hover:bg-zinc-100 dark:border-white/10 dark:bg-white/[0.04] dark:text-zinc-300 dark:hover:bg-white/[0.08]'
                 }`}
               >
                 {ws.teamName}
@@ -103,20 +103,22 @@ export default function UnifiedSearchPage() {
         >
           <input
             type="text"
+            aria-label="Search query"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search messages (e.g. payment gateway)"
-            className="rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+            className="glass-input rounded-xl px-3.5 py-2.5 text-sm"
           />
           <input
             type="text"
+            aria-label="Channel filter"
             value={channel}
             onChange={(e) => setChannel(e.target.value)}
             placeholder="Channel filter (optional)"
-            className="rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+            className="glass-input rounded-xl px-3.5 py-2.5 text-sm"
           />
           <Button type="submit" disabled={searchMutation.isPending || !query.trim()}>
-            <Search className="h-4 w-4" />
+            <Search className="h-4 w-4" aria-hidden="true" />
             {searchMutation.isPending ? 'Searching...' : 'Search'}
           </Button>
         </form>
@@ -124,7 +126,7 @@ export default function UnifiedSearchPage() {
 
       {searchMutation.data && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400">
             <span>
               Queried {searchMutation.data.queriedWorkspaces} workspaces ·{' '}
               {searchMutation.data.succeededWorkspaces} succeeded ·{' '}
@@ -135,7 +137,8 @@ export default function UnifiedSearchPage() {
           {searchMutation.data.errors.map((err) => (
             <div
               key={err.workspaceId}
-              className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-400"
+              role="alert"
+              className="rounded-xl border border-rose-600/30 bg-rose-50 px-4 py-2.5 text-xs text-rose-700 backdrop-blur-md dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
             >
               Workspace {err.workspaceName}: {err.message} ({err.code})
             </div>
@@ -150,17 +153,19 @@ export default function UnifiedSearchPage() {
             Object.entries(grouped).map(([wsId, group]) => (
               <Card key={wsId} className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-base font-semibold">{group.workspaceName}</h2>
+                  <h2 className="text-base font-semibold tracking-tight">
+                    {group.workspaceName}
+                  </h2>
                   <Badge tone="info">{group.messages.length} results</Badge>
                 </div>
                 <div className="space-y-2.5">
                   {group.messages.map((m) => (
                     <div
                       key={`${m.workspaceId}:${m.channelId}:${m.ts}`}
-                      className="rounded-lg border border-slate-200/70 p-3 text-sm dark:border-slate-800"
+                      className="rounded-xl border border-zinc-200/70 bg-white/40 p-3.5 text-sm dark:border-white/[0.07] dark:bg-white/[0.02]"
                     >
-                      <div className="flex items-center justify-between text-xs text-slate-500">
-                        <span>
+                      <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+                        <span className="font-mono">
                           #{m.channelName ?? m.channelId} · {m.username ?? m.userId ?? 'unknown'}
                         </span>
                         {m.permalink && (
@@ -168,9 +173,9 @@ export default function UnifiedSearchPage() {
                             href={m.permalink}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-indigo-500 hover:underline"
+                            className="inline-flex items-center gap-1 text-zinc-900 underline-offset-4 hover:underline dark:text-zinc-200"
                           >
-                            Open in Slack <ExternalLink className="h-3 w-3" />
+                            Open in Slack <ExternalLink className="h-3 w-3" aria-hidden="true" />
                           </a>
                         )}
                       </div>

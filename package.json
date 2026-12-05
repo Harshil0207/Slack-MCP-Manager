@@ -14,7 +14,8 @@
     "db:migrate": "npm --workspace=@slack-mcp/database run migrate",
     "dev:backend": "npm --workspace=@slack-mcp/backend run dev",
     "dev:frontend": "npm --workspace=@slack-mcp/frontend run dev",
-    "dev:desktop": "npm --workspace=@slack-mcp/desktop run dev"
+    "dev:desktop": "npm --workspace=@slack-mcp/desktop run dev",
+    "desktop": "npm --workspace=@slack-mcp/desktop run start"
   },
   "engines": {
     "node": ">=20.0.0"

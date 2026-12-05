@@ -36,16 +36,17 @@ export default function ActivityPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Activity & Audit Logs</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
+        <p className="text-sm text-zinc-500 dark:text-zinc-400">
           Full execution trail for every MCP tool call and Slack workspace operation.
         </p>
       </div>
 
       <Card className="flex flex-wrap items-center gap-3">
         <select
+          aria-label="Filter by status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+          className="glass-input rounded-xl px-3.5 py-2 text-sm"
         >
           <option value="">All Statuses</option>
           <option value="SUCCESS">Success</option>
@@ -55,42 +56,48 @@ export default function ActivityPage() {
 
         <input
           type="text"
+          aria-label="Filter by tool name"
           value={toolFilter}
           onChange={(e) => setToolFilter(e.target.value)}
           placeholder="Filter by exact tool name (e.g. send_message)"
-          className="min-w-[260px] flex-1 rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700"
+          className="glass-input min-w-[260px] flex-1 rounded-xl px-3.5 py-2 text-sm"
         />
       </Card>
 
       <Card className="overflow-x-auto p-0">
         <table className="w-full text-left text-sm">
-          <thead className="border-b border-slate-200 text-xs uppercase text-slate-500 dark:border-slate-800">
+          <thead className="border-b border-zinc-200/80 text-xs uppercase tracking-wider text-zinc-500 dark:border-white/[0.08] dark:text-zinc-400">
             <tr>
-              <th className="px-4 py-3">Timestamp</th>
-              <th className="px-4 py-3">Workspace</th>
-              <th className="px-4 py-3">Tool / Action</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Duration</th>
+              <th className="px-5 py-3.5">Timestamp</th>
+              <th className="px-5 py-3.5">Workspace</th>
+              <th className="px-5 py-3.5">Tool / Action</th>
+              <th className="px-5 py-3.5">Status</th>
+              <th className="px-5 py-3.5">Duration</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+          <tbody className="divide-y divide-zinc-200/70 dark:divide-white/[0.06]">
             {logs?.map((row) => (
-              <tr key={row.id}>
-                <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
+              <tr
+                key={row.id}
+                className="transition-colors hover:bg-zinc-50/50 dark:hover:bg-white/[0.02]"
+              >
+                <td className="whitespace-nowrap px-5 py-3.5 font-mono text-xs text-zinc-500 dark:text-zinc-400">
                   {new Date(row.createdAt).toLocaleString()}
                 </td>
-                <td className="px-4 py-3 text-xs font-medium">
+                <td className="px-5 py-3.5 text-xs font-medium">
                   {row.workspace?.teamName ?? 'Global'}
                 </td>
-                <td className="px-4 py-3">
-                  <code className="text-xs">{row.toolName ?? row.action}</code>
+                <td className="px-5 py-3.5">
+                  <code className="font-mono text-xs text-zinc-900 dark:text-zinc-200">
+                    {row.toolName ?? row.action}
+                  </code>
                 </td>
-                <td className="px-4 py-3">
+                <td className="px-5 py-3.5">
                   <Badge tone={row.status === 'SUCCESS' ? 'success' : 'danger'}>
                     {row.status}
                   </Badge>
                 </td>
-                <td className="px-4 py-3 text-xs text-slate-500">
+                <td className="px-5 py-3.5 font-mono text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
                   {row.durationMs !== null ? `${row.durationMs} ms` : '—'}
                 </td>
               </tr>

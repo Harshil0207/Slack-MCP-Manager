@@ -69,7 +69,7 @@ export default function PermissionsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Workspace Permissions</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
+        <p className="text-sm text-zinc-500 dark:text-zinc-400">
           Control exact MCP capabilities (read, search, write, delete, admin) for each workspace.
         </p>
       </div>
@@ -82,11 +82,11 @@ export default function PermissionsPage() {
             <Card key={ws.id} className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-semibold">{ws.teamName}</h3>
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="font-semibold tracking-tight">{ws.teamName}</h3>
                     <Badge tone="neutral">{ws.role}</Badge>
                   </div>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  <div className="mt-2 flex flex-wrap gap-1.5">
                     {ws.permissions.map((p) => (
                       <Badge key={p} tone="info">
                         {p}
@@ -101,21 +101,27 @@ export default function PermissionsPage() {
                     variant="secondary"
                     onClick={() => startEditing(ws)}
                   >
-                    <Pencil className="h-3.5 w-3.5" />
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     Edit
                   </Button>
                 )}
               </div>
 
               {isEditing && (
-                <div className="space-y-4 border-t border-slate-200/70 pt-4 dark:border-slate-800">
+                <div className="space-y-4 border-t border-zinc-200/70 pt-4 dark:border-white/[0.08]">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-medium text-slate-500">Role</span>
+                    <div className="flex items-center gap-2.5">
+                      <label
+                        htmlFor={`role-${ws.id}`}
+                        className="text-xs font-medium text-zinc-500 dark:text-zinc-400"
+                      >
+                        Role
+                      </label>
                       <select
+                        id={`role-${ws.id}`}
                         value={draftRole}
                         onChange={(e) => setDraftRole(e.target.value as WorkspaceRole)}
-                        className="rounded-lg border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                        className="glass-input rounded-xl px-3 py-1.5 text-sm"
                       >
                         {ROLES.map((r) => (
                           <option key={r} value={r}>
@@ -158,17 +164,19 @@ export default function PermissionsPage() {
                       return (
                         <label
                           key={perm.id}
-                          className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200/70 p-3 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50"
+                          className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-zinc-200/70 bg-white/40 p-3 transition-colors hover:border-white/25 dark:border-white/[0.07] dark:bg-white/[0.02] dark:hover:bg-white/[0.05]"
                         >
                           <input
                             type="checkbox"
                             checked={checked}
                             onChange={() => togglePerm(perm.id)}
-                            className="mt-0.5 h-4 w-4 rounded accent-indigo-600"
+                            className="mt-0.5 h-4 w-4 rounded accent-emerald-500"
                           />
                           <div>
                             <p className="text-sm font-medium">{perm.label}</p>
-                            <p className="text-xs text-slate-500">{perm.desc}</p>
+                            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                              {perm.desc}
+                            </p>
                           </div>
                         </label>
                       );
@@ -187,7 +195,7 @@ export default function PermissionsPage() {
                         })
                       }
                     >
-                      <Check className="h-3.5 w-3.5" />
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
                       {updatePermissionsMutation.isPending ? 'Saving...' : 'Save Changes'}
                     </Button>
                     <Button
@@ -195,7 +203,7 @@ export default function PermissionsPage() {
                       variant="ghost"
                       onClick={() => setEditingId(null)}
                     >
-                      <X className="h-3.5 w-3.5" />
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
                       Cancel
                     </Button>
                   </div>
