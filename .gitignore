@@ -7,3 +7,5 @@ out/
 *.log
 coverage/
 prisma/dev.db
+
+apps/desktop/release/
