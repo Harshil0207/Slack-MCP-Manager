@@ -34,6 +34,9 @@ jobs:
         run: npm run db:generate
       - name: Build all workspaces
         run: npm run build
+      - name: Install rpm tooling (linux)
+        if: matrix.name == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm
       - name: Package desktop app
         run: npm run dist --workspace @slack-mcp/desktop
       - name: List artifacts
@@ -48,6 +51,7 @@ jobs:
             apps/desktop/release/*.zip
             apps/desktop/release/*.AppImage
             apps/desktop/release/*.deb
+            apps/desktop/release/*.rpm
           if-no-files-found: error
 
       # ---- Smoke test the PACKAGED app (finds bundled server, loads native DB engine) ----
@@ -103,8 +107,8 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libnss3 libasound2t64 libgbm1 libfuse2t64 || true
-          chmod +x dist/*.AppImage
-          xvfb-run -a dist/*.AppImage --appimage-extract-and-run --no-sandbox > app.log 2>&1 &
+          chmod +x dist/*x64.AppImage
+          xvfb-run -a dist/*x64.AppImage --appimage-extract-and-run --no-sandbox > app.log 2>&1 &
           ok=0
           for i in $(seq 1 90); do
             if curl -fs http://127.0.0.1:3000 >/dev/null && curl -s -o /dev/null http://127.0.0.1:4000; then ok=1; break; fi
@@ -125,4 +129,6 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           draft: true          # you review and publish manually
+          name: ${{ github.ref_name }}
+          body_path: .github/release-notes.md
           files: assets/*
