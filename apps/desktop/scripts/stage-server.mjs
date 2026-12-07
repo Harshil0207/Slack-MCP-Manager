@@ -66,6 +66,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const need = ['backend/apps/backend/dist/index.js', 'frontend/apps/frontend/server.js',
   'backend/node_modules/prisma/build/index.js', 'backend/packages/database/prisma/schema.prisma'];
 for (const f of need) if (!fs.existsSync(path.join(here, f))) { console.error('missing ' + f); process.exit(1); }
+process.env.DATABASE_URL ||= 'postgresql://smoke:smoke@127.0.0.1:1/smoke?schema=public&connect_timeout=2';
 process.chdir(path.join(here, 'backend'));
 const { prisma } = await import(path.join(here, 'backend/node_modules/@slack-mcp/database/dist/index.js'));
 try { await prisma.$connect(); console.log('engine loaded, database reachable'); }
