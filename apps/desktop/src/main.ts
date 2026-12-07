@@ -1,33 +1,105 @@
-import { app, BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow, dialog, shell } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 
-const BACKEND_PORT = Number(process.env.BACKEND_PORT ?? 4000);
-const FRONTEND_PORT = Number(process.env.FRONTEND_PORT ?? 3000);
-const DASHBOARD_URL =
-  process.env.DESKTOP_DASHBOARD_URL ?? `http://localhost:${FRONTEND_PORT}`;
-
-const ROOT_DIR = path.resolve(__dirname, '../../..');
+/**
+ * Packaged builds ship the backend + frontend in <resources>/server (outside the asar).
+ * In development we run straight from the monorepo checkout.
+ */
+const REPO_ROOT = path.resolve(__dirname, '../../..');
+const SERVER_DIR = app.isPackaged
+  ? path.join(process.resourcesPath, 'server')
+  : REPO_ROOT;
 
 let mainWindow: BrowserWindow | null = null;
 const childProcesses: ChildProcess[] = [];
 
-function isPortListening(port: number): Promise<boolean> {
+type EnvMap = Record<string, string>;
+
+function parseEnvFile(raw: string): EnvMap {
+  const out: EnvMap = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq === -1) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let val = trimmed.slice(eq + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1);
+    }
+    out[key] = val;
+  }
+  return out;
+}
+
+/**
+ * Per-user config lives in the OS app-data folder (never inside the app bundle,
+ * which is read-only on macOS/Linux). Secrets are generated once per install.
+ */
+function loadUserConfig(): { env: EnvMap; configPath: string } {
+  const dir = app.getPath('userData');
+  fs.mkdirSync(dir, { recursive: true });
+  const configPath = path.join(dir, 'config.env');
+
+  if (!fs.existsSync(configPath)) {
+    const hex = (bytes: number) => crypto.randomBytes(bytes).toString('hex');
+    const template = [
+      '# Multi-Workspace Slack MCP Manager - local configuration',
+      '# Edit, then restart the app. Keep this file private.',
+      'DATABASE_URL=postgresql://postgres:postgres@localhost:5432/slack_mcp_manager?schema=public',
+      'REDIS_URL=redis://localhost:6379',
+      `JWT_SECRET=${hex(32)}`,
+      `MCP_API_TOKEN_SECRET=${hex(32)}`,
+      `VAULT_ENCRYPTION_KEY_V1=${hex(32)}`,
+      'VAULT_ACTIVE_KEY_VERSION=1',
+      '# Slack app credentials (https://api.slack.com/apps)',
+      'SLACK_CLIENT_ID=',
+      'SLACK_CLIENT_SECRET=',
+      'SLACK_REDIRECT_URI=http://localhost:4000/api/slack/oauth/callback',
+      'BACKEND_PORT=4000',
+      'FRONTEND_PORT=3000',
+      '',
+    ].join('\n');
+    fs.writeFileSync(configPath, template, { mode: 0o600 });
+  }
+
+  return { env: parseEnvFile(fs.readFileSync(configPath, 'utf8')), configPath };
+}
+
+function isPortListening(port: number, host = '127.0.0.1'): Promise<boolean> {
   return new Promise((resolve) => {
-    const req = http.get(`http://127.0.0.1:${port}`, () => {
-      req.destroy();
+    const socket = net.connect({ port, host });
+    socket.setTimeout(800);
+    socket.once('connect', () => {
+      socket.destroy();
       resolve(true);
     });
-    req.on('error', () => resolve(false));
-    req.setTimeout(800, () => {
-      req.destroy();
+    socket.once('error', () => resolve(false));
+    socket.once('timeout', () => {
+      socket.destroy();
       resolve(false);
     });
   });
 }
 
-async function waitForUrl(url: string, timeoutMs = 30_000): Promise<void> {
+function portFromUrl(url: string, fallback: number): number {
+  try {
+    const parsed = new URL(url);
+    return parsed.port ? Number(parsed.port) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+async function waitForUrl(url: string, timeoutMs: number): Promise<void> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     const ok = await new Promise<boolean>((resolve) => {
@@ -47,46 +119,160 @@ async function waitForUrl(url: string, timeoutMs = 30_000): Promise<void> {
   throw new Error(`Timed out waiting for ${url}`);
 }
 
-async function ensureServicesRunning(): Promise<void> {
-  const backendUp = await isPortListening(BACKEND_PORT);
-  if (!backendUp) {
-    const backendEntry = path.join(ROOT_DIR, 'apps/backend/dist/index.js');
-    const backendProc = spawn(process.execPath, [backendEntry], {
-      cwd: path.join(ROOT_DIR, 'apps/backend'),
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-      stdio: 'ignore',
+/** Run a Node script with Electron's bundled Node runtime. Never throws: resolves with the outcome. */
+function runNodeScript(
+  script: string,
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  keepAlive: boolean
+): Promise<{ ok: boolean; output: string }> {
+  return new Promise((resolve) => {
+    if (!fs.existsSync(script)) {
+      resolve({ ok: false, output: `Missing file: ${script}` });
+      return;
+    }
+    let output = '';
+    const proc = spawn(process.execPath, [script, ...args], {
+      cwd,
+      env: { ...env, ELECTRON_RUN_AS_NODE: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
     });
-    childProcesses.push(backendProc);
-  }
+    const collect = (chunk: Buffer) => {
+      output = (output + chunk.toString()).slice(-4000);
+    };
+    proc.stdout?.on('data', collect);
+    proc.stderr?.on('data', collect);
+    proc.once('error', (err) => resolve({ ok: false, output: String(err) }));
+    if (keepAlive) {
+      childProcesses.push(proc);
+      // Long-running service: report an early exit as a failure.
+      proc.once('exit', (code) => {
+        if (code !== 0 && code !== null) resolve({ ok: false, output });
+      });
+      resolve({ ok: true, output: '' });
+    } else {
+      proc.once('exit', (code) => resolve({ ok: code === 0, output }));
+    }
+  });
+}
 
-  const frontendUp = await isPortListening(FRONTEND_PORT);
-  if (!frontendUp) {
-    const nextCli = path.join(ROOT_DIR, 'node_modules/next/dist/bin/next');
-    const frontendProc = spawn(
-      process.execPath,
-      [nextCli, 'start', '-p', String(FRONTEND_PORT)],
-      {
-        cwd: path.join(ROOT_DIR, 'apps/frontend'),
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-        stdio: 'ignore',
-      }
+async function showFatal(title: string, detail: string): Promise<void> {
+  await dialog.showMessageBox({ type: 'error', title, message: title, detail, buttons: ['OK'] });
+}
+
+async function startServices(
+  userEnv: EnvMap,
+  configPath: string
+): Promise<{ dashboardUrl: string } | null> {
+  const backendPort = Number(userEnv.BACKEND_PORT ?? process.env.BACKEND_PORT ?? 4000);
+  const frontendPort = Number(userEnv.FRONTEND_PORT ?? process.env.FRONTEND_PORT ?? 3000);
+  const dashboardUrl =
+    process.env.DESKTOP_DASHBOARD_URL ?? `http://localhost:${frontendPort}`;
+
+  const childEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...userEnv,
+    NODE_ENV: 'production',
+    BACKEND_PORT: String(backendPort),
+    FRONTEND_URL: dashboardUrl,
+  };
+
+  // PostgreSQL and Redis are external services (see docker-compose.yml).
+  const dbPort = portFromUrl(userEnv.DATABASE_URL ?? '', 5432);
+  const redisPort = portFromUrl(userEnv.REDIS_URL ?? '', 6379);
+  const [dbUp, redisUp] = await Promise.all([isPortListening(dbPort), isPortListening(redisPort)]);
+  if (!dbUp || !redisUp) {
+    const missing = [!dbUp && `PostgreSQL (port ${dbPort})`, !redisUp && `Redis (port ${redisPort})`]
+      .filter(Boolean)
+      .join(' and ');
+    await showFatal(
+      'Required services are not running',
+      `Could not reach ${missing}.\n\nStart them with Docker:\n  docker compose up -d postgres redis\n(docker-compose.yml is in the project repository.)\n\nIf you use your own servers, edit:\n${configPath}\n\nThen start the app again.`
     );
-    childProcesses.push(frontendProc);
+    return null;
   }
 
-  await waitForUrl(DASHBOARD_URL, 30_000);
+  const backendDir = app.isPackaged
+    ? path.join(SERVER_DIR, 'backend')
+    : path.join(SERVER_DIR, 'apps/backend');
+  const backendEntry = app.isPackaged
+    ? path.join(backendDir, 'apps/backend/dist/index.js')
+    : path.join(backendDir, 'dist/index.js');
+
+  if (!(await isPortListening(backendPort))) {
+    // Apply database migrations (idempotent).
+    const prismaCli = path.join(
+      app.isPackaged ? backendDir : SERVER_DIR,
+      'node_modules/prisma/build/index.js'
+    );
+    const schema = app.isPackaged
+      ? path.join(backendDir, 'packages/database/prisma/schema.prisma')
+      : path.join(SERVER_DIR, 'packages/database/prisma/schema.prisma');
+    const migrate = await runNodeScript(
+      prismaCli,
+      ['migrate', 'deploy', `--schema=${schema}`],
+      app.isPackaged ? backendDir : SERVER_DIR,
+      childEnv,
+      false
+    );
+    if (!migrate.ok) {
+      await showFatal('Database migration failed', migrate.output || 'Unknown error');
+      return null;
+    }
+
+    const started = await runNodeScript(
+      backendEntry,
+      [],
+      path.dirname(backendEntry),
+      childEnv,
+      true
+    );
+    if (!started.ok) {
+      await showFatal('Backend failed to start', started.output);
+      return null;
+    }
+  }
+
+  if (!process.env.DESKTOP_DASHBOARD_URL && !(await isPortListening(frontendPort))) {
+    const frontendEntry = app.isPackaged
+      ? path.join(SERVER_DIR, 'frontend/apps/frontend/server.js')
+      : path.join(SERVER_DIR, 'node_modules/next/dist/bin/next');
+    const frontendArgs = app.isPackaged ? [] : ['start', '-p', String(frontendPort)];
+    const frontendCwd = app.isPackaged
+      ? path.dirname(frontendEntry)
+      : path.join(SERVER_DIR, 'apps/frontend');
+    const started = await runNodeScript(
+      frontendEntry,
+      frontendArgs,
+      frontendCwd,
+      { ...childEnv, PORT: String(frontendPort), HOSTNAME: '127.0.0.1' },
+      true
+    );
+    if (!started.ok) {
+      await showFatal('Dashboard failed to start', started.output);
+      return null;
+    }
+  }
+
+  try {
+    await waitForUrl(dashboardUrl, 45_000);
+  } catch (err) {
+    await showFatal('Dashboard did not become ready', String(err));
+    return null;
+  }
+  return { dashboardUrl };
 }
 
 function stopOwnedServices(): void {
   for (const proc of childProcesses) {
-    if (!proc.killed) {
-      proc.kill();
-    }
+    if (!proc.killed) proc.kill();
   }
   childProcesses.length = 0;
 }
 
-function createWindow(): void {
+function createWindow(dashboardUrl: string): void {
   mainWindow = new BrowserWindow({
     width: 1320,
     height: 860,
@@ -103,40 +289,64 @@ function createWindow(): void {
 
   // Open external Slack OAuth and Slack permalinks in the default system browser
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://slack.com/') || url.startsWith('https://')) {
+    if (url.startsWith('https://')) {
       void shell.openExternal(url);
       return { action: 'deny' };
     }
     return { action: 'allow' };
   });
 
-  void mainWindow.loadURL(DASHBOARD_URL);
+  void mainWindow.loadURL(dashboardUrl);
 
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
 }
 
-app.whenReady().then(async () => {
-  await ensureServicesRunning().catch((err) => {
-    process.stderr.write(`Service startup warning: ${String(err)}\n`);
-  });
-  createWindow();
+// Never show Electron's raw "JavaScript error in main process" dialog.
+process.on('uncaughtException', (err) => {
+  process.stderr.write(`Uncaught exception: ${err.stack ?? String(err)}\n`);
+});
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  let dashboardUrl = '';
+
+  app.whenReady().then(async () => {
+    if (process.env.SMOKE_TEST === '1') {
+      // CI check of the *packaged* app: can it find and load its bundled server + native engine?
+      const script = path.join(SERVER_DIR, 'smoke.mjs');
+      const res = await runNodeScript(script, [], SERVER_DIR, process.env, false);
+      process.stdout.write(`${res.output}\n${res.ok ? 'SMOKE_OK' : 'SMOKE_FAIL'}\n`);
+      app.exit(res.ok ? 0 : 1);
+      return;
+    }
+    const { env, configPath } = loadUserConfig();
+    const result = await startServices(env, configPath);
+    if (!result) {
+      app.quit();
+      return;
+    }
+    dashboardUrl = result.dashboardUrl;
+    createWindow(dashboardUrl);
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow(dashboardUrl);
+    });
+  });
+
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
     }
   });
-});
 
-app.on('before-quit', () => {
-  stopOwnedServices();
-});
+  app.on('before-quit', stopOwnedServices);
 
-app.on('window-all-closed', () => {
-  stopOwnedServices();
-  if (process.platform !== 'darwin') {
+  app.on('window-all-closed', () => {
+    stopOwnedServices();
     app.quit();
-  }
-});
+  });
+}
