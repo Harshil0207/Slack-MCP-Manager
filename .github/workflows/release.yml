@@ -56,9 +56,11 @@ jobs:
         shell: pwsh
         env:
           SMOKE_TEST: '1'
+          SMOKE_OUTPUT: ${{ runner.temp }}\smoke.txt
         run: |
           $exe = "apps/desktop/release/win-unpacked/Multi-Workspace Slack MCP Manager.exe"
           $p = Start-Process -FilePath $exe -Wait -PassThru
+          if (Test-Path $env:SMOKE_OUTPUT) { Get-Content $env:SMOKE_OUTPUT } else { Write-Host "No smoke output file written" }
           if ($p.ExitCode -ne 0) { throw "Smoke test failed ($($p.ExitCode))" }
       - name: Smoke test packaged app (macos)
         if: matrix.name == 'macos'

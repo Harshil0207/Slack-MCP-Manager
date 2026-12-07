@@ -158,6 +158,63 @@ function runNodeScript(
   });
 }
 
+const COMPOSE_YML = `services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: slack_mcp_manager
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+volumes:
+  pg_data:
+  redis_data:
+`;
+
+function writeComposeFile(): string {
+  const file = path.join(app.getPath('userData'), 'docker-compose.yml');
+  fs.writeFileSync(file, COMPOSE_YML);
+  return file;
+}
+
+/** Runs `docker compose up -d`. GUI apps get a minimal PATH, so add the usual Docker locations. */
+function runDockerCompose(composeFile: string): Promise<{ ok: boolean; output: string }> {
+  return new Promise((resolve) => {
+    const extra =
+      process.platform === 'win32'
+        ? ['C:\\Program Files\\Docker\\Docker\\resources\\bin']
+        : ['/usr/local/bin', '/opt/homebrew/bin', '/Applications/Docker.app/Contents/Resources/bin'];
+    const env = {
+      ...process.env,
+      PATH: [...extra, process.env.PATH ?? ''].join(path.delimiter),
+    };
+    let output = '';
+    const proc = spawn(
+      'docker',
+      ['compose', '-p', 'slack-mcp-manager', '-f', composeFile, 'up', '-d'],
+      { env, windowsHide: true }
+    );
+    const collect = (c: Buffer) => {
+      output = (output + c.toString()).slice(-1500);
+    };
+    proc.stdout?.on('data', collect);
+    proc.stderr?.on('data', collect);
+    proc.once('error', (err) => resolve({ ok: false, output: `Docker was not found: ${String(err)}` }));
+    proc.once('exit', (code) => resolve({ ok: code === 0, output }));
+  });
+}
+
 async function showFatal(title: string, detail: string): Promise<void> {
   await dialog.showMessageBox({ type: 'error', title, message: title, detail, buttons: ['OK'] });
 }
@@ -179,19 +236,47 @@ async function startServices(
     FRONTEND_URL: dashboardUrl,
   };
 
-  // PostgreSQL and Redis are external services (see docker-compose.yml).
+  // PostgreSQL and Redis are external services; offer to start them with Docker.
   const dbPort = portFromUrl(userEnv.DATABASE_URL ?? '', 5432);
   const redisPort = portFromUrl(userEnv.REDIS_URL ?? '', 6379);
-  const [dbUp, redisUp] = await Promise.all([isPortListening(dbPort), isPortListening(redisPort)]);
-  if (!dbUp || !redisUp) {
-    const missing = [!dbUp && `PostgreSQL (port ${dbPort})`, !redisUp && `Redis (port ${redisPort})`]
-      .filter(Boolean)
-      .join(' and ');
-    await showFatal(
-      'Required services are not running',
-      `Could not reach ${missing}.\n\nStart them with Docker:\n  docker compose up -d postgres redis\n(docker-compose.yml is in the project repository.)\n\nIf you use your own servers, edit:\n${configPath}\n\nThen start the app again.`
-    );
-    return null;
+  const servicesUp = async () =>
+    (await Promise.all([isPortListening(dbPort), isPortListening(redisPort)])).every(Boolean);
+
+  if (!(await servicesUp())) {
+    const composePath = writeComposeFile();
+    for (;;) {
+      const { response } = await dialog.showMessageBox({
+        type: 'warning',
+        title: 'Required services are not running',
+        message: 'PostgreSQL and Redis are needed',
+        detail:
+          `The app needs PostgreSQL (port ${dbPort}) and Redis (port ${redisPort}).\n\n` +
+          'It can start them for you with Docker (Docker Desktop must be installed and running).\n\n' +
+          `If you use your own servers, edit:\n${configPath}`,
+        buttons: ['Start with Docker', 'Get Docker', 'Quit'],
+        defaultId: 0,
+        cancelId: 2,
+      });
+      if (response === 2) return null;
+      if (response === 1) {
+        await shell.openExternal('https://www.docker.com/products/docker-desktop/');
+        continue;
+      }
+      const dockerRun = await runDockerCompose(composePath);
+      if (!dockerRun.ok) {
+        await showFatal(
+          'Could not start Docker services',
+          `${dockerRun.output}\n\nMake sure Docker Desktop is installed and running, then try again.`
+        );
+        continue;
+      }
+      const deadline = Date.now() + 60_000;
+      while (Date.now() < deadline && !(await servicesUp())) {
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      if (await servicesUp()) break;
+      await showFatal('Services did not start in time', 'PostgreSQL or Redis is still not reachable. Try again.');
+    }
   }
 
   const backendDir = app.isPackaged
@@ -318,7 +403,10 @@ if (!app.requestSingleInstanceLock()) {
       // CI check of the *packaged* app: can it find and load its bundled server + native engine?
       const script = path.join(SERVER_DIR, 'smoke.mjs');
       const res = await runNodeScript(script, [], SERVER_DIR, process.env, false);
-      process.stdout.write(`${res.output}\n${res.ok ? 'SMOKE_OK' : 'SMOKE_FAIL'}\n`);
+      const report = `${res.output}\n${res.ok ? 'SMOKE_OK' : 'SMOKE_FAIL'}\n`;
+      process.stdout.write(report);
+      // Windows GUI apps have no console, so CI also reads the result from a file.
+      if (process.env.SMOKE_OUTPUT) fs.writeFileSync(process.env.SMOKE_OUTPUT, report);
       app.exit(res.ok ? 0 : 1);
       return;
     }

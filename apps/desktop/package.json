@@ -1,6 +1,6 @@
 {
   "name": "@slack-mcp/desktop",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Multi-Workspace Slack MCP Manager Desktop App",
   "author": {
@@ -91,7 +91,11 @@
     "asar": true,
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Slack-MCP-Manager-Setup-${version}-${os}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Slack-MCP-Manager-Portable-${version}-${os}-${arch}.${ext}"
     }
   },
   "devDependencies": {
