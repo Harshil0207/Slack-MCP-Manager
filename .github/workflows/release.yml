@@ -30,6 +30,8 @@ jobs:
         shell: bash
         # Lockfiles made on one OS can miss optional native packages for another; fall back if so.
         run: npm ci || (rm -f package-lock.json && npm install --no-audit --no-fund)
+      - name: Generate Prisma client
+        run: npm run db:generate
       - name: Build all workspaces
         run: npm run build
       - name: Package desktop app
