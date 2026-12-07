@@ -14,8 +14,8 @@ Stability release: the desktop app now installs and starts on Windows, macOS and
 | Platform | Architecture | File |
 |---|---|---|
 | Windows 10 / 11 | x64 | `Slack-MCP-Manager-Setup-1.0.1-win-x64.exe` (installer) or `Slack-MCP-Manager-Portable-1.0.1-win-x64.exe` |
-| macOS | Apple Silicon (M1 and newer) | `Slack-MCP-Manager-1.0.1-mac-arm64.dmg` or `.zip` |
-| macOS | Intel | `Slack-MCP-Manager-1.0.1-mac-x64.dmg` or `.zip` |
+| macOS | Apple Silicon (M1 and newer) | `Slack-MCP-Manager-1.0.1-mac-arm64.dmg` |
+| macOS | Intel | `Slack-MCP-Manager-1.0.1-mac-x64.dmg` |
 | Linux (any distro) | x64 / ARM64 | `Slack-MCP-Manager-1.0.1-linux-x64.AppImage` / `-linux-arm64.AppImage` |
 | Debian / Ubuntu | x64 / ARM64 | `.deb` |
 | Fedora / RHEL / openSUSE | x64 / ARM64 | `.rpm` |
