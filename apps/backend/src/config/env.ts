@@ -40,7 +40,6 @@ const EnvSchema = z.object({
   BACKEND_PORT: z.coerce.number().int().positive().default(4000),
   FRONTEND_URL: z.string().url().default('http://localhost:3000'),
   DATABASE_URL: z.string().min(1),
-  REDIS_URL: z.string().default('redis://localhost:6379'),
   JWT_SECRET: z.string().min(16).default('dev-jwt-secret-change-in-production-32chars'),
   JWT_EXPIRES_IN: z.string().default('7d'),
   MCP_API_TOKEN_SECRET: z.string().min(16).default('dev-mcp-secret-change-in-production-32chars'),

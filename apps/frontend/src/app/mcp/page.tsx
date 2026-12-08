@@ -53,7 +53,6 @@ export default function McpConfigPage() {
           ],
           env: {
             DATABASE_URL: '<YOUR_DATABASE_URL>',
-            REDIS_URL: 'redis://localhost:6379',
             VAULT_ENCRYPTION_KEY_V1: '<YOUR_VAULT_KEY>',
           },
         },

@@ -4,24 +4,16 @@ import { requireAuth } from '../../middleware/auth.js';
 import { auditService } from './audit.service.js';
 import { MCP_TOOL_CATALOG } from '../../mcp/tool-catalog.js';
 import { getActiveMcpSessionCount } from '../../mcp/http.js';
-import { getRedis } from '../../config/redis.js';
 
 export const monitoringRouter = Router();
 
 monitoringRouter.get('/health', async (_req: Request, res: Response) => {
   let dbOk = false;
-  let redisOk = false;
   try {
     await prisma.$queryRaw`SELECT 1`;
     dbOk = true;
   } catch {
     dbOk = false;
-  }
-  try {
-    await getRedis().ping();
-    redisOk = true;
-  } catch {
-    redisOk = false;
   }
 
   const healthy = dbOk;
@@ -30,7 +22,6 @@ monitoringRouter.get('/health', async (_req: Request, res: Response) => {
     data: {
       status: healthy ? 'healthy' : 'degraded',
       database: dbOk ? 'connected' : 'disconnected',
-      redis: redisOk ? 'connected' : 'disconnected',
       timestamp: new Date().toISOString(),
     },
   });

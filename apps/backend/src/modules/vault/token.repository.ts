@@ -1,3 +1,4 @@
+import { asStringArray } from '../../config/json.js';
 import { prisma } from '@slack-mcp/database';
 import { AppError, NotFoundError } from '@slack-mcp/shared';
 import { encryptionService } from './encryption.service.js';
@@ -148,8 +149,8 @@ export class TokenRepository {
       userToken,
       refreshToken,
       tokenExpiry: installation.tokenExpiry,
-      botScopes: installation.botScopes,
-      userScopes: installation.userScopes,
+      botScopes: asStringArray(installation.botScopes),
+      userScopes: asStringArray(installation.userScopes),
     };
   }
 

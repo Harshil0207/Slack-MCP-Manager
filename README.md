@@ -6,17 +6,14 @@ A production-oriented MCP Gateway, Next.js SaaS Dashboard, and Electron Desktop 
 
 - **MCP Transports**: Both local `stdio` (`apps/backend/dist/mcp/stdio.js`) and remote `Streamable HTTP` (`POST/GET /mcp`).
 - **Token Vault**: AES-256-GCM encryption with unique 96-bit nonces and key versioning (`VAULT_ACTIVE_KEY_VERSION`). Claude never sees Slack tokens.
-- **Multi-Workspace Router**: Resolves workspace IDs, checks RBAC permissions, enforces per-workspace Redis rate limits, and executes concurrent read/search operations with `Promise.allSettled`.
-- **Database**: PostgreSQL + Prisma ORM (`packages/database`) with Row-Level Security (`packages/database/prisma/rls.sql`).
+- **Multi-Workspace Router**: Resolves workspace IDs, checks RBAC permissions, enforces per-workspace in-memory rate limits, and executes concurrent read/search operations with `Promise.allSettled`.
+- **Database**: embedded SQLite via Prisma ORM (`packages/database`). A single local file, nothing to install; no Redis or Postgres needed.
 - **Frontend & Desktop**: Next.js 15 App Router + Tailwind CSS + TanStack Query (`apps/frontend`), wrapped in Electron (`apps/desktop`).
 
 ## Quick Start (Local Development)
 
-1. Copy `.env.example` to `.env` and fill in your Slack App credentials (`SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`) and a 64-hex-char `VAULT_ENCRYPTION_KEY_V1`.
-2. Start PostgreSQL and Redis:
-   ```bash
-   docker compose up -d postgres redis
-   ```
+1. Create a `.env` in the repo root with `DATABASE_URL="file:./dev.db"`, `JWT_SECRET`, `MCP_API_TOKEN_SECRET`, a 64-hex-char `VAULT_ENCRYPTION_KEY_V1`, and (to connect Slack) `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_REDIRECT_URI` (must be HTTPS).
+2. (No database server to start: SQLite is built in.)
 3. Install dependencies, generate Prisma client, and run migrations:
    ```bash
    npm install

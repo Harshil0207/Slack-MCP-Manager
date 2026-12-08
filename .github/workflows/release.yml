@@ -84,26 +84,18 @@ jobs:
           echo "Using $bin"
           xvfb-run -a "$bin" --no-sandbox
 
-  # Real end-to-end run on Linux only (Postgres/Redis service containers exist only on Linux runners).
+  # Real end-to-end run of the packaged Linux app (SQLite is built in: no external services).
   e2e-linux:
     name: End-to-end (linux)
     needs: build
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env: { POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres, POSTGRES_DB: slack_mcp_manager }
-        ports: ['5432:5432']
-        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
-      redis:
-        image: redis:7-alpine
-        ports: ['6379:6379']
-        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
     steps:
       - uses: actions/download-artifact@v4
         with: { name: desktop-linux, path: dist }
       - name: Run AppImage, wait for backend and dashboard
         shell: bash
+        env:
+          SLACK_SETUP_SKIP: '1'   # CI has no Slack app; skip the first-run credentials window
         run: |
           sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libnss3 libasound2t64 libgbm1 libfuse2t64 || true
           chmod +x dist/*x64.AppImage

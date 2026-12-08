@@ -1,3 +1,4 @@
+import { asStringArray } from '../../config/json.js';
 import { prisma, withUserContext } from '@slack-mcp/database';
 import {
   ForbiddenError,
@@ -29,8 +30,8 @@ export class PermissionService {
     }
 
     const effectivePermissions = new Set<WorkspacePermission>(
-      member.permissions.length > 0
-        ? (member.permissions as WorkspacePermission[])
+      asStringArray(member.permissions).length > 0
+        ? (asStringArray(member.permissions) as WorkspacePermission[])
         : (ROLE_DEFAULT_PERMISSIONS[member.role as WorkspaceRole] ?? [])
     );
 
@@ -65,8 +66,8 @@ export class PermissionService {
     return memberships
       .filter((m) => {
         const effective = new Set<WorkspacePermission>(
-          m.permissions.length > 0
-            ? (m.permissions as WorkspacePermission[])
+          asStringArray(m.permissions).length > 0
+            ? (asStringArray(m.permissions) as WorkspacePermission[])
             : (ROLE_DEFAULT_PERMISSIONS[m.role as WorkspaceRole] ?? [])
         );
         return effective.has(required);

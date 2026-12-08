@@ -66,16 +66,15 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const need = ['backend/apps/backend/dist/index.js', 'frontend/apps/frontend/server.js',
   'backend/node_modules/prisma/build/index.js', 'backend/packages/database/prisma/schema.prisma'];
 for (const f of need) if (!fs.existsSync(path.join(here, f))) { console.error('missing ' + f); process.exit(1); }
-process.env.DATABASE_URL ||= 'postgresql://smoke:smoke@127.0.0.1:1/smoke?schema=public&connect_timeout=2';
+import os from 'node:os';
+process.env.DATABASE_URL = 'file:' + path.join(os.tmpdir(), 'slack-mcp-smoke.db').replace(/\\\\/g, '/');
 process.chdir(path.join(here, 'backend'));
 const { prisma } = await import(pathToFileURL(path.join(here, 'backend/node_modules/@slack-mcp/database/dist/index.js')).href);
-try { await prisma.$connect(); console.log('engine loaded, database reachable'); }
-catch (e) {
-  const m = String(e && e.message || e);
-  // Reaching the "can't reach database" stage means the native engine loaded fine on this OS/arch.
-  if (/Can't reach database|ECONNREFUSED|connect|P1001|P1000/i.test(m) && !/Query engine|could not locate|not found/i.test(m)) console.log('engine loaded (no database in smoke test)');
-  else { console.error(m); process.exit(1); }
-}
+try {
+  await prisma.$connect();
+  await prisma.$queryRawUnsafe('SELECT 1');
+  console.log('engine loaded, sqlite database works');
+} catch (e) { console.error(String(e && e.message || e)); process.exit(1); }
 await prisma.$disconnect().catch(() => {});
 process.exit(0);
 `

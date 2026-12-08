@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell } from 'electron';
+import { SETTINGS_HTML } from './settings-page';
 import { spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -54,16 +55,14 @@ function loadUserConfig(): { env: EnvMap; configPath: string } {
     const template = [
       '# Multi-Workspace Slack MCP Manager - local configuration',
       '# Edit, then restart the app. Keep this file private.',
-      'DATABASE_URL=postgresql://postgres:postgres@localhost:5432/slack_mcp_manager?schema=public',
-      'REDIS_URL=redis://localhost:6379',
       `JWT_SECRET=${hex(32)}`,
       `MCP_API_TOKEN_SECRET=${hex(32)}`,
       `VAULT_ENCRYPTION_KEY_V1=${hex(32)}`,
       'VAULT_ACTIVE_KEY_VERSION=1',
-      '# Slack app credentials (https://api.slack.com/apps)',
+      '# Slack app credentials are entered in the app: File > Slack Settings.',
       'SLACK_CLIENT_ID=',
       'SLACK_CLIENT_SECRET=',
-      'SLACK_REDIRECT_URI=http://localhost:4000/api/slack/oauth/callback',
+      'SLACK_REDIRECT_URI=https://localhost:4000/api/slack/oauth/callback',
       'BACKEND_PORT=4000',
       'FRONTEND_PORT=3000',
       '',
@@ -71,7 +70,200 @@ function loadUserConfig(): { env: EnvMap; configPath: string } {
     fs.writeFileSync(configPath, template, { mode: 0o600 });
   }
 
-  return { env: parseEnvFile(fs.readFileSync(configPath, 'utf8')), configPath };
+  const env = parseEnvFile(fs.readFileSync(configPath, 'utf8'));
+  const creds = readCredentials();
+  if (creds.clientId) env.SLACK_CLIENT_ID = creds.clientId;
+  if (creds.clientSecret) env.SLACK_CLIENT_SECRET = creds.clientSecret;
+  // Slack only accepts HTTPS redirect URLs; upgrade the old http default from v1.0.1.
+  const redirect = env.SLACK_REDIRECT_URI ?? '';
+  if (/^http:\/\/localhost[:/]/.test(redirect)) {
+    env.SLACK_REDIRECT_URI = redirect.replace('http://', 'https://');
+  }
+  return { env, configPath };
+}
+
+// ---------------------------------------------------------------------------
+// Per-user Slack credentials. The client secret is encrypted with the OS keychain
+// (Keychain / DPAPI / libsecret) via Electron safeStorage; it never leaves this machine.
+// ---------------------------------------------------------------------------
+const credentialsPath = () => path.join(app.getPath('userData'), 'slack-credentials.json');
+
+function readCredentials(): { clientId: string; clientSecret: string } {
+  try {
+    const raw = JSON.parse(fs.readFileSync(credentialsPath(), 'utf8'));
+    let clientSecret = '';
+    if (raw.secretEnc && safeStorage.isEncryptionAvailable()) {
+      clientSecret = safeStorage.decryptString(Buffer.from(raw.secretEnc, 'base64'));
+    } else if (raw.secretPlain) {
+      clientSecret = String(raw.secretPlain);
+    }
+    return { clientId: String(raw.clientId ?? ''), clientSecret };
+  } catch {
+    return { clientId: '', clientSecret: '' };
+  }
+}
+
+function writeCredentials(clientId: string, clientSecret: string): void {
+  const data: Record<string, string> = { clientId };
+  if (safeStorage.isEncryptionAvailable()) {
+    data.secretEnc = safeStorage.encryptString(clientSecret).toString('base64');
+  } else {
+    data.secretPlain = clientSecret; // fallback (some Linux setups without a keyring); file is 0600
+  }
+  fs.writeFileSync(credentialsPath(), JSON.stringify(data), { mode: 0o600 });
+}
+
+/** Update or append KEY=value lines in config.env, keeping everything else untouched. */
+function updateConfigEnv(configPath: string, updates: EnvMap): void {
+  const lines = fs.readFileSync(configPath, 'utf8').split(/\r?\n/);
+  const pending = { ...updates };
+  const out = lines.map((line) => {
+    const key = line.split('=')[0]?.trim();
+    if (key && key in pending && !line.trim().startsWith('#')) {
+      const v = pending[key];
+      delete pending[key];
+      return `${key}=${v}`;
+    }
+    return line;
+  });
+  for (const [k, v] of Object.entries(pending)) out.push(`${k}=${v}`);
+  fs.writeFileSync(configPath, out.join('\n'), { mode: 0o600 });
+}
+
+interface SettingsValues {
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+}
+
+let settingsWindow: BrowserWindow | null = null;
+let settingsDone: ((saved: boolean) => void) | null = null;
+let settingsFirstRun = false;
+let activeConfigPath = '';
+
+function validateSettings(v: SettingsValues, hasSecret: boolean): string | null {
+  const id = v.clientId.trim();
+  if (!id) return 'Slack Client ID is required.';
+  if (/\s/.test(id)) return 'Client ID must not contain spaces.';
+  if (!v.clientSecret.trim() && !hasSecret) return 'Slack Client Secret is required.';
+  try {
+    const u = new URL(v.redirectUri.trim());
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error();
+  } catch {
+    return 'Redirect URL must be a valid http(s) URL.';
+  }
+  if (new URL(v.redirectUri.trim()).protocol !== 'https:') {
+    return 'Slack requires an HTTPS redirect URL, e.g. https://localhost:4000/api/slack/oauth/callback';
+  }
+  return null;
+}
+
+function registerSettingsIpc(): void {
+  ipcMain.handle('settings:load', () => {
+    const creds = readCredentials();
+    const env = parseEnvFile(fs.readFileSync(activeConfigPath, 'utf8'));
+    return {
+      clientId: creds.clientId || env.SLACK_CLIENT_ID || '',
+      hasSecret: Boolean(creds.clientSecret || env.SLACK_CLIENT_SECRET),
+      redirectUri: env.SLACK_REDIRECT_URI || 'https://localhost:4000/api/slack/oauth/callback',
+      firstRun: settingsFirstRun,
+    };
+  });
+  ipcMain.handle('settings:save', (_e, v: SettingsValues) => {
+    const existing = readCredentials();
+    const env = parseEnvFile(fs.readFileSync(activeConfigPath, 'utf8'));
+    const error = validateSettings(v, Boolean(existing.clientSecret || env.SLACK_CLIENT_SECRET));
+    if (error) return { ok: false, error };
+    const secret = v.clientSecret.trim() || existing.clientSecret || env.SLACK_CLIENT_SECRET || '';
+    writeCredentials(v.clientId.trim(), secret);
+    updateConfigEnv(activeConfigPath, {
+      // Credentials live in the encrypted store, so blank any plaintext copy in config.env.
+      SLACK_CLIENT_ID: '',
+      SLACK_CLIENT_SECRET: '',
+      SLACK_REDIRECT_URI: v.redirectUri.trim(),
+    });
+    const done = settingsDone;
+    settingsDone = null;
+    setTimeout(() => {
+      settingsWindow?.close();
+      done?.(true);
+    }, 400);
+    return { ok: true };
+  });
+  ipcMain.handle('settings:cancel', () => {
+    settingsWindow?.close();
+    return { ok: true };
+  });
+}
+
+/** Opens the settings window; resolves true if the user saved, false if they closed it. */
+function openSettingsWindow(configPath: string, firstRun: boolean): Promise<boolean> {
+  activeConfigPath = configPath;
+  settingsFirstRun = firstRun;
+  if (settingsWindow) {
+    settingsWindow.focus();
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    settingsDone = resolve;
+    settingsWindow = new BrowserWindow({
+      width: 640,
+      height: 780,
+      title: 'Slack settings',
+      backgroundColor: '#0b0b0f',
+      autoHideMenuBar: true,
+      webPreferences: {
+        preload: path.join(__dirname, 'settings-preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    settingsWindow.webContents.setWindowOpenHandler(({ url }) => {
+      if (url.startsWith('https://')) void shell.openExternal(url);
+      return { action: 'deny' };
+    });
+    settingsWindow.on('closed', () => {
+      settingsWindow = null;
+      const done = settingsDone;
+      settingsDone = null;
+      done?.(false);
+    });
+    void settingsWindow.loadURL(
+      'data:text/html;charset=utf-8,' + encodeURIComponent(SETTINGS_HTML)
+    );
+  });
+}
+
+function installAppMenu(configPath: string): void {
+  const openSettings = async () => {
+    const saved = await openSettingsWindow(configPath, false);
+    if (saved) {
+      await dialog.showMessageBox({
+        type: 'info',
+        message: 'Settings saved',
+        detail: 'The app will restart to apply them.',
+      });
+      app.relaunch();
+      app.exit(0);
+    }
+  };
+  const isMac = process.platform === 'darwin';
+  const template: Electron.MenuItemConstructorOptions[] = [
+    ...(isMac ? [{ role: 'appMenu' } as Electron.MenuItemConstructorOptions] : []),
+    {
+      label: 'File',
+      submenu: [
+        { label: 'Slack Settings…', accelerator: 'CmdOrCtrl+,', click: () => void openSettings() },
+        { type: 'separator' },
+        { role: isMac ? 'close' : 'quit' },
+      ],
+    },
+    { role: 'editMenu' },
+    { role: 'viewMenu' },
+    { role: 'windowMenu' },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
 function isPortListening(port: number, host = '127.0.0.1'): Promise<boolean> {
@@ -90,13 +282,22 @@ function isPortListening(port: number, host = '127.0.0.1'): Promise<boolean> {
   });
 }
 
-function portFromUrl(url: string, fallback: number): number {
-  try {
-    const parsed = new URL(url);
-    return parsed.port ? Number(parsed.port) : fallback;
-  } catch {
-    return fallback;
+function canBind(port: number, host?: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.once('error', () => resolve(false));
+    srv.once('listening', () => srv.close(() => resolve(true)));
+    srv.listen(port, host);
+  });
+}
+
+/** First port >= start that is free on both IPv4 and IPv6 and not in `avoid`. */
+async function findFreePort(start: number, avoid: number[] = []): Promise<number> {
+  for (let port = start; port < start + 100; port++) {
+    if (avoid.includes(port)) continue;
+    if ((await canBind(port, '127.0.0.1')) && (await canBind(port))) return port;
   }
+  throw new Error(`No free network port found near ${start}`);
 }
 
 async function waitForUrl(url: string, timeoutMs: number): Promise<void> {
@@ -158,63 +359,6 @@ function runNodeScript(
   });
 }
 
-const COMPOSE_YML = `services:
-  postgres:
-    image: postgres:16-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: slack_mcp_manager
-    ports:
-      - "127.0.0.1:5432:5432"
-    volumes:
-      - pg_data:/var/lib/postgresql/data
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:6379:6379"
-    volumes:
-      - redis_data:/data
-volumes:
-  pg_data:
-  redis_data:
-`;
-
-function writeComposeFile(): string {
-  const file = path.join(app.getPath('userData'), 'docker-compose.yml');
-  fs.writeFileSync(file, COMPOSE_YML);
-  return file;
-}
-
-/** Runs `docker compose up -d`. GUI apps get a minimal PATH, so add the usual Docker locations. */
-function runDockerCompose(composeFile: string): Promise<{ ok: boolean; output: string }> {
-  return new Promise((resolve) => {
-    const extra =
-      process.platform === 'win32'
-        ? ['C:\\Program Files\\Docker\\Docker\\resources\\bin']
-        : ['/usr/local/bin', '/opt/homebrew/bin', '/Applications/Docker.app/Contents/Resources/bin'];
-    const env = {
-      ...process.env,
-      PATH: [...extra, process.env.PATH ?? ''].join(path.delimiter),
-    };
-    let output = '';
-    const proc = spawn(
-      'docker',
-      ['compose', '-p', 'slack-mcp-manager', '-f', composeFile, 'up', '-d'],
-      { env, windowsHide: true }
-    );
-    const collect = (c: Buffer) => {
-      output = (output + c.toString()).slice(-1500);
-    };
-    proc.stdout?.on('data', collect);
-    proc.stderr?.on('data', collect);
-    proc.once('error', (err) => resolve({ ok: false, output: `Docker was not found: ${String(err)}` }));
-    proc.once('exit', (code) => resolve({ ok: code === 0, output }));
-  });
-}
-
 async function showFatal(title: string, detail: string): Promise<void> {
   await dialog.showMessageBox({ type: 'error', title, message: title, detail, buttons: ['OK'] });
 }
@@ -222,9 +366,23 @@ async function showFatal(title: string, detail: string): Promise<void> {
 async function startServices(
   userEnv: EnvMap,
   configPath: string
-): Promise<{ dashboardUrl: string } | null> {
-  const backendPort = Number(userEnv.BACKEND_PORT ?? process.env.BACKEND_PORT ?? 4000);
-  const frontendPort = Number(userEnv.FRONTEND_PORT ?? process.env.FRONTEND_PORT ?? 3000);
+): Promise<{ dashboardUrl: string; backendPort: number } | null> {
+  const wantedBackend = Number(userEnv.BACKEND_PORT ?? process.env.BACKEND_PORT ?? 4000);
+  const wantedFrontend = Number(userEnv.FRONTEND_PORT ?? process.env.FRONTEND_PORT ?? 3000);
+  // Installed app: never trust a port that is already in use (it is some other program, since only
+  // one instance of this app can run). Pick free ports instead; the dashboard learns the API port
+  // at runtime from the preload script.
+  let backendPort = wantedBackend;
+  let frontendPort = wantedFrontend;
+  if (app.isPackaged) {
+    try {
+      backendPort = await findFreePort(wantedBackend);
+      frontendPort = await findFreePort(wantedFrontend, [backendPort]);
+    } catch (err) {
+      await showFatal('No free network port', String(err));
+      return null;
+    }
+  }
   const dashboardUrl =
     process.env.DESKTOP_DASHBOARD_URL ?? `http://localhost:${frontendPort}`;
 
@@ -236,47 +394,10 @@ async function startServices(
     FRONTEND_URL: dashboardUrl,
   };
 
-  // PostgreSQL and Redis are external services; offer to start them with Docker.
-  const dbPort = portFromUrl(userEnv.DATABASE_URL ?? '', 5432);
-  const redisPort = portFromUrl(userEnv.REDIS_URL ?? '', 6379);
-  const servicesUp = async () =>
-    (await Promise.all([isPortListening(dbPort), isPortListening(redisPort)])).every(Boolean);
-
-  if (!(await servicesUp())) {
-    const composePath = writeComposeFile();
-    for (;;) {
-      const { response } = await dialog.showMessageBox({
-        type: 'warning',
-        title: 'Required services are not running',
-        message: 'PostgreSQL and Redis are needed',
-        detail:
-          `The app needs PostgreSQL (port ${dbPort}) and Redis (port ${redisPort}).\n\n` +
-          'It can start them for you with Docker (Docker Desktop must be installed and running).\n\n' +
-          `If you use your own servers, edit:\n${configPath}`,
-        buttons: ['Start with Docker', 'Get Docker', 'Quit'],
-        defaultId: 0,
-        cancelId: 2,
-      });
-      if (response === 2) return null;
-      if (response === 1) {
-        await shell.openExternal('https://www.docker.com/products/docker-desktop/');
-        continue;
-      }
-      const dockerRun = await runDockerCompose(composePath);
-      if (!dockerRun.ok) {
-        await showFatal(
-          'Could not start Docker services',
-          `${dockerRun.output}\n\nMake sure Docker Desktop is installed and running, then try again.`
-        );
-        continue;
-      }
-      const deadline = Date.now() + 60_000;
-      while (Date.now() < deadline && !(await servicesUp())) {
-        await new Promise((r) => setTimeout(r, 1000));
-      }
-      if (await servicesUp()) break;
-      await showFatal('Services did not start in time', 'PostgreSQL or Redis is still not reachable. Try again.');
-    }
+  // The database is a SQLite file in the user's app-data folder: nothing to install or start.
+  if (!userEnv.DATABASE_URL?.startsWith('file:')) {
+    const dbFile = path.join(app.getPath('userData'), 'slack-mcp.db').replace(/\\/g, '/');
+    childEnv.DATABASE_URL = `file:${dbFile}`;
   }
 
   const backendDir = app.isPackaged
@@ -342,12 +463,12 @@ async function startServices(
   }
 
   try {
-    await waitForUrl(dashboardUrl, 45_000);
+    await waitForUrl(dashboardUrl.replace('localhost', '127.0.0.1'), 45_000);
   } catch (err) {
     await showFatal('Dashboard did not become ready', String(err));
     return null;
   }
-  return { dashboardUrl };
+  return { dashboardUrl, backendPort };
 }
 
 function stopOwnedServices(): void {
@@ -357,7 +478,7 @@ function stopOwnedServices(): void {
   childProcesses.length = 0;
 }
 
-function createWindow(dashboardUrl: string): void {
+function createWindow(dashboardUrl: string, redirectUri: string, backendPort: number): void {
   mainWindow = new BrowserWindow({
     width: 1320,
     height: 860,
@@ -369,6 +490,7 @@ function createWindow(dashboardUrl: string): void {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      additionalArguments: [`--slack-mcp-api=http://localhost:${backendPort}`],
     },
   });
 
@@ -380,6 +502,32 @@ function createWindow(dashboardUrl: string): void {
     }
     return { action: 'allow' };
   });
+
+  // Slack requires an HTTPS redirect URL, but this app has no public server. Catch the redirect
+  // inside the window (before any network request) and hand the code to the local backend.
+  let callback: URL | null = null;
+  try {
+    callback = new URL(redirectUri);
+  } catch {
+    callback = null;
+  }
+  const interceptCallback = (event: Electron.Event, url: string) => {
+    if (!callback) return;
+    let target: URL;
+    try {
+      target = new URL(url);
+    } catch {
+      return;
+    }
+    if (target.origin === callback.origin && target.pathname === callback.pathname) {
+      event.preventDefault();
+      void mainWindow?.loadURL(
+        `http://127.0.0.1:${backendPort}/api/slack/oauth/callback${target.search}`
+      );
+    }
+  };
+  mainWindow.webContents.on('will-redirect', interceptCallback);
+  mainWindow.webContents.on('will-navigate', interceptCallback);
 
   void mainWindow.loadURL(dashboardUrl);
 
@@ -410,17 +558,27 @@ if (!app.requestSingleInstanceLock()) {
       app.exit(res.ok ? 0 : 1);
       return;
     }
-    const { env, configPath } = loadUserConfig();
+    registerSettingsIpc();
+    let { env, configPath } = loadUserConfig();
+    installAppMenu(configPath);
+    if ((!env.SLACK_CLIENT_ID || !env.SLACK_CLIENT_SECRET) && process.env.SLACK_SETUP_SKIP !== '1') {
+      // First launch: let the user enter their own Slack app credentials before anything starts.
+      if (await openSettingsWindow(configPath, true)) {
+        ({ env, configPath } = loadUserConfig());
+      }
+    }
     const result = await startServices(env, configPath);
     if (!result) {
       app.quit();
       return;
     }
     dashboardUrl = result.dashboardUrl;
-    createWindow(dashboardUrl);
+    const backendPort = result.backendPort;
+    const redirectUri = env.SLACK_REDIRECT_URI || 'https://localhost:4000/api/slack/oauth/callback';
+    createWindow(dashboardUrl, redirectUri, backendPort);
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow(dashboardUrl);
+      if (BrowserWindow.getAllWindows().length === 0) createWindow(dashboardUrl, redirectUri, backendPort);
     });
   });
 
@@ -434,6 +592,8 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', stopOwnedServices);
 
   app.on('window-all-closed', () => {
+    // The settings window is closed during startup, before the dashboard window exists.
+    if (!dashboardUrl) return;
     stopOwnedServices();
     app.quit();
   });

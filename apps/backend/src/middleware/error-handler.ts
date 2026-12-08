@@ -36,6 +36,23 @@ export function errorHandler(
     return;
   }
 
+  // Body-parser failures (malformed JSON, payload too large) are client errors, not server errors.
+  const parseErr = err as { type?: string; status?: number } | null;
+  if (parseErr && typeof parseErr === 'object' && parseErr.type === 'entity.parse.failed') {
+    res.status(400).json({
+      ok: false,
+      error: { code: 'BAD_REQUEST', message: 'Request body is not valid JSON' },
+    });
+    return;
+  }
+  if (parseErr && typeof parseErr === 'object' && parseErr.type === 'entity.too.large') {
+    res.status(413).json({
+      ok: false,
+      error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large' },
+    });
+    return;
+  }
+
   const message = err instanceof Error ? err.message : 'Unknown error';
   logger.error('Unhandled API error', { error: message });
 

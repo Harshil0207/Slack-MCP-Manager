@@ -11,6 +11,94 @@ import type {
 import { apiFetch } from '@/lib/api';
 import { Badge, Button, Card, EmptyState } from '@/components/ui/primitives';
 
+interface LatestResult {
+  workspaceId: string;
+  workspaceName: string;
+  user: string;
+  message: NormalizedSlackMessage | null;
+  error: string | null;
+}
+
+function LatestFromPeople({ workspaces }: { workspaces: WorkspaceSummary[] }) {
+  const [names, setNames] = useState<Record<string, string>>({});
+  const mutation = useMutation({
+    mutationFn: () =>
+      apiFetch<LatestResult[]>('/api/search/latest', {
+        method: 'POST',
+        body: JSON.stringify({
+          entries: workspaces
+            .filter((w) => names[w.id]?.trim())
+            .map((w) => ({ workspaceId: w.id, user: names[w.id]!.trim() })),
+        }),
+      }),
+  });
+  const hasAny = workspaces.some((w) => names[w.id]?.trim());
+
+  return (
+    <Card className="space-y-4">
+      <div>
+        <h2 className="text-base font-semibold tracking-tight">Latest message from a person</h2>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          Enter a Slack username (the handle after @) per workspace to see their newest message.
+        </p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {workspaces.map((ws) => (
+          <label key={ws.id} className="space-y-1 text-xs text-zinc-500 dark:text-zinc-400">
+            {ws.teamName}
+            <input
+              type="text"
+              value={names[ws.id] ?? ''}
+              onChange={(e) => setNames((p) => ({ ...p, [ws.id]: e.target.value }))}
+              placeholder="e.g. shreya"
+              className="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm"
+            />
+          </label>
+        ))}
+      </div>
+      <Button type="button" onClick={() => mutation.mutate()} disabled={!hasAny || mutation.isPending}>
+        <Search className="h-4 w-4" aria-hidden="true" />
+        {mutation.isPending ? 'Reading...' : 'Get latest messages'}
+      </Button>
+      {mutation.error && (
+        <p role="alert" className="text-xs text-rose-600">{(mutation.error as Error).message}</p>
+      )}
+      <div className="space-y-2.5">
+        {mutation.data?.map((r) => (
+          <div
+            key={r.workspaceId}
+            className="rounded-xl border border-zinc-200/70 bg-white/40 p-3.5 text-sm dark:border-white/[0.07] dark:bg-white/[0.02]"
+          >
+            <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+              <span className="font-mono">
+                {r.workspaceName || 'Workspace'} · {r.user}
+                {r.message && ` · #${r.message.channelName ?? r.message.channelId}`}
+              </span>
+              {r.message && (
+                <span>{new Date(Number(r.message.ts) * 1000).toLocaleString()}</span>
+              )}
+            </div>
+            {r.error ? (
+              <p className="mt-1.5 text-rose-600">{r.error}</p>
+            ) : r.message ? (
+              <>
+                <p className="mt-1.5 whitespace-pre-wrap">{r.message.text}</p>
+                {r.message.permalink && (
+                  <a href={r.message.permalink} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs underline-offset-4 hover:underline">
+                    Open in Slack <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                )}
+              </>
+            ) : (
+              <p className="mt-1.5 text-zinc-500">No messages found from {r.user}.</p>
+            )}
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
 export default function UnifiedSearchPage() {
   const [query, setQuery] = useState('');
   const [channel, setChannel] = useState('');
@@ -61,6 +149,8 @@ export default function UnifiedSearchPage() {
           Search across one or all authorized Slack workspaces concurrently with preserved origin.
         </p>
       </div>
+
+      {workspaces && workspaces.length > 0 && <LatestFromPeople workspaces={workspaces} />}
 
       <Card className="space-y-4">
         <div className="flex flex-wrap gap-2">

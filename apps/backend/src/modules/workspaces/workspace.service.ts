@@ -1,3 +1,4 @@
+import { asStringArray } from '../../config/json.js';
 import { prisma, withUserContext } from '@slack-mcp/database';
 import {
   NotFoundError,
@@ -48,11 +49,11 @@ export class WorkspaceService {
         isActive: m.workspace.isActive,
         healthStatus: m.workspace.healthStatus,
         lastHealthCheckAt: m.workspace.lastHealthCheckAt?.toISOString() ?? null,
-        botScopes: inst?.botScopes ?? [],
-        userScopes: inst?.userScopes ?? [],
+        botScopes: asStringArray(inst?.botScopes),
+        userScopes: asStringArray(inst?.userScopes),
         isRevoked: inst?.isRevoked ?? true,
         role: m.role as WorkspaceRole,
-        permissions: m.permissions as WorkspacePermission[],
+        permissions: asStringArray(m.permissions) as WorkspacePermission[],
         createdAt: m.workspace.createdAt.toISOString(),
         updatedAt: m.workspace.updatedAt.toISOString(),
       };

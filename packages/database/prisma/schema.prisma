@@ -4,7 +4,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
   url      = env("DATABASE_URL")
 }
 
@@ -33,7 +33,7 @@ enum AuditStatus {
 }
 
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
+  id           String   @id @default(uuid())
   email        String   @unique
   passwordHash String   @map("password_hash")
   name         String
@@ -48,7 +48,7 @@ model User {
 }
 
 model Workspace {
-  id                String    @id @default(uuid()) @db.Uuid
+  id                String    @id @default(uuid())
   teamId            String    @unique @map("team_id")
   teamName          String    @map("team_name")
   teamDomain        String?   @map("team_domain")
@@ -68,13 +68,13 @@ model Workspace {
 }
 
 model SlackInstallation {
-  id               String    @id @default(uuid()) @db.Uuid
-  workspaceId      String    @map("workspace_id") @db.Uuid
+  id               String    @id @default(uuid())
+  workspaceId      String    @map("workspace_id")
   installationId   String    @unique @map("installation_id")
   installerUserId  String?   @map("installer_user_id")
   botUserId        String?   @map("bot_user_id")
-  botScopes        String[]  @default([]) @map("bot_scopes")
-  userScopes       String[]  @default([]) @map("user_scopes")
+  botScopes        Json      @default("[]") @map("bot_scopes")
+  userScopes       Json      @default("[]") @map("user_scopes")
   installationType String    @default("workspace") @map("installation_type")
   tokenExpiry      DateTime? @map("token_expiry")
   isRevoked        Boolean   @default(false) @map("is_revoked")
@@ -89,8 +89,8 @@ model SlackInstallation {
 }
 
 model EncryptedToken {
-  id                    String   @id @default(uuid()) @db.Uuid
-  installationId        String   @unique @map("installation_id") @db.Uuid
+  id                    String   @id @default(uuid())
+  installationId        String   @unique @map("installation_id")
   encryptedBotToken     String?  @map("encrypted_bot_token")
   encryptedUserToken    String?  @map("encrypted_user_token")
   encryptedRefreshToken String?  @map("encrypted_refresh_token")
@@ -110,11 +110,11 @@ model EncryptedToken {
 }
 
 model WorkspaceMember {
-  id          String        @id @default(uuid()) @db.Uuid
-  userId      String        @map("user_id") @db.Uuid
-  workspaceId String        @map("workspace_id") @db.Uuid
+  id          String        @id @default(uuid())
+  userId      String        @map("user_id")
+  workspaceId String        @map("workspace_id")
   role        WorkspaceRole @default(MEMBER)
-  permissions String[]      @default(["read", "search", "write"])
+  permissions Json          @default("[\"read\",\"search\",\"write\"]")
   createdAt   DateTime      @default(now()) @map("created_at")
 
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -127,8 +127,8 @@ model WorkspaceMember {
 }
 
 model McpSession {
-  id                String           @id @default(uuid()) @db.Uuid
-  userId            String           @map("user_id") @db.Uuid
+  id                String           @id @default(uuid())
+  userId            String           @map("user_id")
   sessionIdentifier String           @unique @map("session_identifier")
   transportMode     McpTransportMode @default(STREAMABLE_HTTP) @map("transport_mode")
   status            McpSessionStatus @default(ACTIVE)
@@ -142,9 +142,9 @@ model McpSession {
 }
 
 model AuditLog {
-  id          String      @id @default(uuid()) @db.Uuid
-  userId      String?     @map("user_id") @db.Uuid
-  workspaceId String?     @map("workspace_id") @db.Uuid
+  id          String      @id @default(uuid())
+  userId      String?     @map("user_id")
+  workspaceId String?     @map("workspace_id")
   action      String
   toolName    String?     @map("tool_name")
   status      AuditStatus

@@ -28,6 +28,21 @@ describe('Express REST & MCP HTTP Security Integration', () => {
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 
+  it('answers malformed JSON with 400, not 500', async () => {
+    const res = await request(app)
+      .post('/api/auth/login')
+      .set('Content-Type', 'application/json')
+      .send('{bad');
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('BAD_REQUEST');
+  });
+
+  it('answers unknown API routes with JSON 404', async () => {
+    const res = await request(app).get('/api/does-not-exist');
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('NOT_FOUND');
+  });
+
   it('rejects unauthenticated requests to /mcp Streamable HTTP endpoint', async () => {
     const res = await request(app).post('/mcp').send({
       jsonrpc: '2.0',

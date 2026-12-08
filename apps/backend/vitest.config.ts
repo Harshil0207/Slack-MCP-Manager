@@ -6,8 +6,7 @@ export default defineConfig({
     globals: true,
     env: {
       NODE_ENV: 'test',
-      DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/slack_mcp_test',
-      REDIS_URL: 'redis://localhost:6379',
+      DATABASE_URL: 'file:./test.db',
       JWT_SECRET: 'test-jwt-secret-key-at-least-32-chars-long',
       MCP_API_TOKEN_SECRET: 'test-mcp-secret-key-at-least-32-chars-long',
       VAULT_ACTIVE_KEY_VERSION: '1',

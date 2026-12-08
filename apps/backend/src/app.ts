@@ -39,6 +39,11 @@ export function createApp(): Express {
   // Remote MCP Streamable HTTP endpoint (protocol-handled, not plain REST)
   mountMcpHttpEndpoint(app);
 
+  // Unknown API routes answer with JSON, like every other API response
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ ok: false, error: { code: 'NOT_FOUND', message: 'API route not found' } });
+  });
+
   // Centralized error handling
   app.use(errorHandler);
 
