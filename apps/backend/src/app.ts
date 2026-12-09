@@ -21,7 +21,7 @@ export function createApp(): Express {
     })
   );
   const allowedOrigins = env.FRONTEND_URL.split(',')
-    .map((o) => o.trim())
+    .map((o) => o.trim().replace(/\/+$/, ''))
     .filter(Boolean);
   app.use(
     cors({
