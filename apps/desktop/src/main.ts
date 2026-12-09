@@ -363,10 +363,34 @@ async function showFatal(title: string, detail: string): Promise<void> {
   await dialog.showMessageBox({ type: 'error', title, message: title, detail, buttons: ['OK'] });
 }
 
+const DEFAULT_CLOUD_GATEWAY_URL = 'https://slack-mcp-manager.onrender.com';
+const DEFAULT_CLOUD_DASHBOARD_URL = 'https://slack-mcp-manager.vercel.app';
+
 async function startServices(
   userEnv: EnvMap,
   configPath: string
 ): Promise<{ dashboardUrl: string; backendPort: number } | null> {
+  const cloudDashboardUrl =
+    userEnv.CLOUD_DASHBOARD_URL ||
+    userEnv.DESKTOP_DASHBOARD_URL ||
+    process.env.CLOUD_DASHBOARD_URL ||
+    process.env.DESKTOP_DASHBOARD_URL ||
+    (userEnv.USE_LOCAL_BACKEND === 'true' ? '' : DEFAULT_CLOUD_DASHBOARD_URL);
+
+  const cloudApiUrl =
+    userEnv.CLOUD_GATEWAY_URL ||
+    userEnv.API_URL ||
+    process.env.CLOUD_GATEWAY_URL ||
+    DEFAULT_CLOUD_GATEWAY_URL;
+
+  if (cloudApiUrl) {
+    process.env.DESKTOP_API_URL = cloudApiUrl;
+  }
+
+  if (cloudDashboardUrl) {
+    return { dashboardUrl: cloudDashboardUrl, backendPort: 4000 };
+  }
+
   const wantedBackend = Number(userEnv.BACKEND_PORT ?? process.env.BACKEND_PORT ?? 4000);
   const wantedFrontend = Number(userEnv.FRONTEND_PORT ?? process.env.FRONTEND_PORT ?? 3000);
   // Installed app: never trust a port that is already in use (it is some other program, since only

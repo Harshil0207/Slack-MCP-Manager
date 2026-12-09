@@ -20,9 +20,12 @@ export function createApp(): Express {
       contentSecurityPolicy: false,
     })
   );
+  const allowedOrigins = env.FRONTEND_URL.split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
   app.use(
     cors({
-      origin: env.FRONTEND_URL,
+      origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
       credentials: true,
     })
   );
