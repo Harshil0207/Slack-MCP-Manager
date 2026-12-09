@@ -19,7 +19,7 @@ oauthRouter.get('/start', requireAuth, async (req: Request, res: Response, next:
 });
 
 oauthRouter.get('/callback', async (req: Request, res: Response) => {
-  const frontendUrl = getEnv().FRONTEND_URL;
+  const frontendUrl = getEnv().FRONTEND_URL.split(',')[0]!.trim();
   try {
     const result = await slackOAuthService.handleCallback({
       code: typeof req.query.code === 'string' ? req.query.code : undefined,

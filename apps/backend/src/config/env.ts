@@ -37,8 +37,8 @@ function loadRootEnvIfPresent(): void {
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  BACKEND_PORT: z.coerce.number().int().positive().default(4000),
-  FRONTEND_URL: z.string().url().default('http://localhost:3000'),
+  BACKEND_PORT: z.coerce.number().int().positive().default(Number(process.env.PORT) || 4000),
+  FRONTEND_URL: z.string().default('http://localhost:3000'),
   DATABASE_URL: z.string().min(1),
   JWT_SECRET: z.string().min(16).default('dev-jwt-secret-change-in-production-32chars'),
   JWT_EXPIRES_IN: z.string().default('7d'),
