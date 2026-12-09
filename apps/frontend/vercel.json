@@ -1,0 +1,3 @@
+{
+  "buildCommand": "cd ../.. && npm --workspace=@slack-mcp/shared run build && npm --workspace=@slack-mcp/frontend run build"
+}
