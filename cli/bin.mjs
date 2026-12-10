@@ -2,6 +2,7 @@
 import { accessSync, constants } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 import spawn from 'cross-spawn';
 import prompts from 'prompts';
 import { configFile, credentialService, getMcpToken } from './session.mjs';
@@ -25,9 +26,6 @@ function findClaude() {
 }
 
 async function askAccount() {
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    throw new Error('Open an interactive terminal to sign in to Slack MCP Manager.');
-  }
   return prompts([
     { type: 'select', name: 'action', message: 'Slack MCP Manager account', choices: [
       { title: 'Sign in', value: 'login' }, { title: 'Create account', value: 'register' },
@@ -42,9 +40,32 @@ async function askAccount() {
   ], { onCancel: () => { throw new Error('Sign-in cancelled.'); } });
 }
 
+function terminalLabel(text) {
+  return stripVTControlCharacters(text).replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu, ' ');
+}
+
+async function reviewAccount(email, workspaces) {
+  console.log(`\nSigned in to Manager as ${terminalLabel(email)}`);
+  if (workspaces.length) {
+    console.log(`Connected Slack workspaces (${workspaces.length})`);
+    for (const { teamName } of workspaces) console.log(`  - ${terminalLabel(teamName)}`);
+  } else {
+    console.log('No connected Slack workspaces for this account.');
+  }
+  const { choice } = await prompts({
+    type: 'select', name: 'choice', message: 'What would you like to do?',
+    choices: [
+      { title: 'Start Claude Code', value: 'start' },
+      { title: 'Switch Manager account', value: 'switch' },
+      { title: 'Exit', value: 'exit' },
+    ],
+  });
+  return choice;
+}
+
 async function main(args) {
   if (args.length === 1 && args[0] === '--help') {
-    console.log(`${usage}\nSign in once and launch Claude Code with your connected Slack workspaces.\n--logout removes the remembered Manager login on this computer.`);
+    console.log(`${usage}\nReview your Manager account and Slack workspaces, then start Claude Code or switch accounts.\n--logout removes the remembered Manager login on this computer.`);
     return 0;
   }
   if (args.length && !(args.length === 1 && args[0] === '--logout')) throw new Error(usage);
@@ -58,8 +79,12 @@ async function main(args) {
     return 0;
   }
 
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    throw new Error('Open an interactive terminal to review your Manager account before starting Claude.');
+  }
   const claude = findClaude();
-  const token = await getMcpToken(entry, askAccount);
+  const token = await getMcpToken(entry, askAccount, reviewAccount);
+  if (!token) return 0;
   console.log('Starting Claude Code. Try: List my Slack workspaces and their public channels.');
   const result = spawn.sync(claude, ['--mcp-config', fileURLToPath(configFile)], {
     env: { ...process.env, SLACK_MCP_TOKEN: token },

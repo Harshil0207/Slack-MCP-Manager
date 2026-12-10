@@ -125,10 +125,10 @@ export default function McpConfigPage() {
         </div>
         {isHostedGateway && (
           <div className="space-y-2">
-            <Command title="Start from Windows or macOS" command="npx --yes https://slack-mcp-manager.vercel.app/slack-mcp-claude-1.0.0.tgz" />
+            <Command title="Start from Windows or macOS" command="npx --yes https://slack-mcp-manager.vercel.app/slack-mcp-claude-1.1.0.tgz" />
             <p className="text-sm text-zinc-600 dark:text-zinc-400">
               With Node.js 20+ and Claude Code installed, run this in your project folder.
-              Choose sign in or create account. Your OS remembers your Manager login for future launches.
+              Review your Manager email and connected Slack workspaces, then start Claude or switch accounts.
             </p>
           </div>
         )}

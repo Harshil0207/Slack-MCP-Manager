@@ -1,1 +1,3 @@
 /slack-mcp-claude-*.tgz
+# Keep the original published download available to users with the pinned command.
+!/slack-mcp-claude-1.0.0.tgz

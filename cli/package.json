@@ -1,6 +1,6 @@
 {
   "name": "slack-mcp-claude",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Launch Claude Code with your Slack MCP Manager workspaces",
   "type": "module",

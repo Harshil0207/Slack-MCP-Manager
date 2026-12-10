@@ -1,12 +1,12 @@
 {
   "name": "slack-mcp-claude",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "slack-mcp-claude",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "dependencies": {
         "@napi-rs/keyring": "2.1.2",
         "cross-spawn": "7.0.6",

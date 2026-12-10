@@ -21,4 +21,4 @@ jobs:
       - run: npm ci --prefix cli --ignore-scripts
       - run: npm test --prefix cli
       - run: npm run pack:launcher --workspace @slack-mcp/frontend
-      - run: npx --yes ./apps/frontend/public/slack-mcp-claude-1.0.0.tgz --help
+      - run: npx --yes ./apps/frontend/public/slack-mcp-claude-1.1.0.tgz --help

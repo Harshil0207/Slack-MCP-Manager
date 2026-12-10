@@ -7,12 +7,12 @@ A production-oriented MCP Gateway, Next.js SaaS Dashboard, and Electron Desktop 
 With Node.js 20+ (including npm) and Claude Code installed, run this from your project folder in Windows PowerShell or macOS Terminal.
 
 ```sh
-npx --yes https://slack-mcp-manager.vercel.app/slack-mcp-claude-1.0.0.tgz
+npx --yes https://slack-mcp-manager.vercel.app/slack-mcp-claude-1.1.0.tgz
 ```
 
-Choose **Sign in** to use your existing Manager workspaces or **Create account** to start a new account. The launcher remembers your Manager session in Windows Credential Manager or macOS Keychain. On subsequent runs it requests a fresh MCP token and opens Claude in the current folder. When the Manager session expires, it prompts you to sign in again.
+On your first run, choose **Sign in** or **Create account**. Each time you run the command, the launcher shows your Manager email and connected Slack workspaces. Choose **Start Claude Code** to use them in the current folder, **Switch Manager account** to sign in and review another account, or **Exit**. Starting Claude remembers the selected Manager session in Windows Credential Manager or macOS Keychain. Exiting during a switch keeps your previous login. When the saved session expires, the launcher prompts you to sign in again.
 
-Inside Claude, ask **“List my workspaces and show three public channels in each.”** For a new workspace, ask Claude to connect a workspace and follow Slack's one-time consent link. Claude Code uses its own Anthropic login. To forget the saved Manager login or switch accounts, run the launch command with `--logout` appended.
+Inside Claude, ask **“List my workspaces and show three public channels in each.”** For a new workspace, ask Claude to connect a workspace and follow Slack's one-time consent link. Claude Code uses its own Anthropic login. To forget the saved Manager login on this computer, run the launch command with `--logout` appended.
 
 ## Architecture
 

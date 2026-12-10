@@ -4,9 +4,9 @@ export const configFile = new URL('./mcp.json', import.meta.url);
 const gateway = new URL(JSON.parse(readFileSync(configFile, 'utf8')).mcpServers['slack-manager'].url);
 export const credentialService = `Slack MCP Manager CLI (${gateway.origin})`;
 
-export async function post(action, { body, session } = {}) {
-  const response = await fetch(new URL(`/api/auth/${action}`, gateway), {
-    method: 'POST',
+async function managerRequest(path, { method = 'GET', body, session } = {}) {
+  const response = await fetch(new URL(`/api/${path}`, gateway), {
+    method,
     headers: {
       ...(body && { 'Content-Type': 'application/json' }),
       ...(session && { Authorization: `Bearer ${session}` }),
@@ -23,31 +23,46 @@ export async function post(action, { body, session } = {}) {
   return payload?.data;
 }
 
-async function issueMcpToken(request, session) {
-  const data = await request('mcp-token', { session });
-  if (!data?.mcpToken || typeof data.mcpToken !== 'string') {
-    throw new Error('The gateway did not return an MCP token.');
-  }
-  return data.mcpToken;
-}
-
-export async function getMcpToken(entry, askAccount, request = post) {
+export async function getMcpToken(entry, askAccount, reviewAccount, request = managerRequest) {
   const saved = await entry.getPassword();
-  if (saved) {
+  let session = saved;
+  while (true) {
+    if (!session) {
+      const { action, ...body } = await askAccount();
+      const account = await request(`auth/${action}`, { method: 'POST', body });
+      if (!account?.token || typeof account.token !== 'string') {
+        throw new Error('The gateway did not return a Manager session.');
+      }
+      session = account.token;
+    }
+
     try {
-      return await issueMcpToken(request, saved);
+      const [profile, workspaces] = await Promise.all([
+        request('auth/me', { session }),
+        request('workspaces', { session }),
+      ]);
+      if (typeof profile?.email !== 'string' || !profile.email || !Array.isArray(workspaces)) {
+        throw new Error('Could not verify the Manager account and its workspaces.');
+      }
+      const connected = workspaces.filter(ws => ws.isActive && !ws.isRevoked);
+      const choice = await reviewAccount(profile.email, connected);
+      if (choice === 'switch') {
+        session = null;
+        continue;
+      }
+      if (choice !== 'start') return null;
+
+      const data = await request('auth/mcp-token', { method: 'POST', session });
+      if (!data?.mcpToken || typeof data.mcpToken !== 'string') {
+        throw new Error('The gateway did not return an MCP token.');
+      }
+      // A cancelled or unsuccessful switch keeps the previous remembered account.
+      if (session !== saved) await entry.setPassword(session);
+      return data.mcpToken;
     } catch (error) {
-      if (error.status !== 401) throw error;
+      if (error.status !== 401 || session !== saved) throw error;
       console.error('Your saved Manager session expired. Please sign in again.');
+      session = null;
     }
   }
-
-  const { action, ...body } = await askAccount();
-  const account = await request(action, { body });
-  if (!account?.token || typeof account.token !== 'string') {
-    throw new Error('The gateway did not return a Manager session.');
-  }
-  const token = await issueMcpToken(request, account.token);
-  await entry.setPassword(account.token);
-  return token;
 }
