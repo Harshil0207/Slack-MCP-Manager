@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
-    "prebuild": "cd ../../packages/shared && tsc -p tsconfig.json"
+    "pack:launcher": "npm pack ../../cli --ignore-scripts --pack-destination ./public",
+    "predev": "npm run pack:launcher",
+    "prebuild": "npm run pack:launcher && cd ../../packages/shared && tsc -p tsconfig.json"
   },
   "dependencies": {
     "@hookform/resolvers": "^4.1.3",

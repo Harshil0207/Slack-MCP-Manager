@@ -85,6 +85,7 @@ export default function McpConfigPage() {
   const mcpToken = tokenMutation.data?.mcpToken;
   const endpoint = `${getApiBaseUrl().replace(/\/+$/, '')}/mcp`;
   const mcpUrl = typeof window === 'undefined' ? endpoint : new URL(endpoint, window.location.origin).href;
+  const isHostedGateway = mcpUrl === 'https://slack-mcp-manager.onrender.com/mcp';
   const registerCommand = `claude mcp add --scope project --transport http slack-manager '${mcpUrl.replace(/'/g, '%27')}' --header 'Authorization: Bearer \${SLACK_MCP_TOKEN}'`;
 
   const stdioConfig = JSON.stringify(
@@ -122,37 +123,51 @@ export default function McpConfigPage() {
           <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight"><Terminal size={18} aria-hidden="true" />Connect with Claude Code</h2>
           {status?.status && <Badge tone="info">{status.status}</Badge>}
         </div>
-        <div role="group" aria-label="Terminal platform" className="flex flex-wrap gap-2">
-          {(Object.keys(sessionCommands) as Platform[]).map((os) => (
-            <Button key={os} size="sm" variant={platform === os ? 'primary' : 'secondary'} aria-pressed={platform === os} onClick={() => setPlatform(os)}>{os}</Button>
-          ))}
-        </div>
-        <Command title="1. Register the gateway once in your project folder" command={registerCommand} />
-        <Command title="2. Start Claude in the same folder" command={sessionCommands[platform]} />
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          When the terminal asks for the MCP token, paste the token from this page. In Claude, open <code>/mcp</code> and approve <code>slack-manager</code> if prompted.
-        </p>
-        <div className="space-y-2">
-          <Button
-            size="sm"
-            onClick={() => tokenMutation.mutate()}
-            disabled={tokenMutation.isPending}
-          >
-            <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-            Generate Remote MCP Bearer Token
-          </Button>
-          {tokenMutation.isError && <p role="alert" className="text-sm text-rose-600 dark:text-rose-300">{tokenMutation.error.message}</p>}
-          {mcpToken && (
-            <div className="rounded-xl border border-amber-600/30 bg-amber-50 p-3 text-xs dark:border-amber-500/30 dark:bg-amber-500/10">
-              <div className="flex flex-wrap items-center gap-2">
-                <CopyButton key={tokenMutation.submittedAt} label="Copy MCP token" value={mcpToken} />
-                <Button variant="ghost" size="sm" aria-expanded={showToken} onClick={() => setShowToken(!showToken)}>{showToken ? 'Hide token' : 'Show token'}</Button>
-                <span>Valid for 30 days</span>
-              </div>
-              {showToken && <code className="mt-2 block select-all break-all">{mcpToken}</code>}
+        {isHostedGateway && (
+          <div className="space-y-2">
+            <Command title="Start from Windows or macOS" command="npx --yes https://slack-mcp-manager.vercel.app/slack-mcp-claude-1.0.0.tgz" />
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              With Node.js 20+ and Claude Code installed, run this in your project folder.
+              Choose sign in or create account. Your OS remembers your Manager login for future launches.
+            </p>
+          </div>
+        )}
+        <details open={!isHostedGateway || undefined}>
+          <summary className="cursor-pointer text-sm font-medium">Manual connection with an MCP token</summary>
+          <div className="mt-3 space-y-4">
+            <div role="group" aria-label="Terminal platform" className="flex flex-wrap gap-2">
+              {(Object.keys(sessionCommands) as Platform[]).map((os) => (
+                <Button key={os} size="sm" variant={platform === os ? 'primary' : 'secondary'} aria-pressed={platform === os} onClick={() => setPlatform(os)}>{os}</Button>
+              ))}
             </div>
-          )}
-        </div>
+            <Command title="1. Register the gateway once in your project folder" command={registerCommand} />
+            <Command title="2. Start Claude in the same folder" command={sessionCommands[platform]} />
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              When the terminal asks for the MCP token, paste the token from this page. In Claude, open <code>/mcp</code> and approve <code>slack-manager</code> if prompted.
+            </p>
+            <div className="space-y-2">
+              <Button
+                size="sm"
+                onClick={() => tokenMutation.mutate()}
+                disabled={tokenMutation.isPending}
+              >
+                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                Generate Remote MCP Bearer Token
+              </Button>
+              {tokenMutation.isError && <p role="alert" className="text-sm text-rose-600 dark:text-rose-300">{tokenMutation.error.message}</p>}
+              {mcpToken && (
+                <div className="rounded-xl border border-amber-600/30 bg-amber-50 p-3 text-xs dark:border-amber-500/30 dark:bg-amber-500/10">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CopyButton key={tokenMutation.submittedAt} label="Copy MCP token" value={mcpToken} />
+                    <Button variant="ghost" size="sm" aria-expanded={showToken} onClick={() => setShowToken(!showToken)}>{showToken ? 'Hide token' : 'Show token'}</Button>
+                    <span>Valid for 30 days</span>
+                  </div>
+                  {showToken && <code className="mt-2 block select-all break-all">{mcpToken}</code>}
+                </div>
+              )}
+            </div>
+          </div>
+        </details>
         <p className="text-sm">In Claude, try <span className="font-medium">“List my workspaces, then list up to three public channels in each.”</span></p>
       </Card>
 

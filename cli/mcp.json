@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "slack-manager": {
+      "type": "http",
+      "url": "https://slack-mcp-manager.onrender.com/mcp",
+      "headers": { "Authorization": "Bearer ${SLACK_MCP_TOKEN}" }
+    }
+  }
+}

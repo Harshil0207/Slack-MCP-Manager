@@ -2,6 +2,18 @@
 
 A production-oriented MCP Gateway, Next.js SaaS Dashboard, and Electron Desktop App that connects **Claude AI** to multiple independent **Slack workspaces** simultaneously through a single custom MCP server.
 
+## Start Claude Code with your Slack workspaces
+
+With Node.js 20+ (including npm) and Claude Code installed, run this from your project folder in Windows PowerShell or macOS Terminal.
+
+```sh
+npx --yes https://slack-mcp-manager.vercel.app/slack-mcp-claude-1.0.0.tgz
+```
+
+Choose **Sign in** to use your existing Manager workspaces or **Create account** to start a new account. The launcher remembers your Manager session in Windows Credential Manager or macOS Keychain. On subsequent runs it requests a fresh MCP token and opens Claude in the current folder. When the Manager session expires, it prompts you to sign in again.
+
+Inside Claude, ask **“List my workspaces and show three public channels in each.”** For a new workspace, ask Claude to connect a workspace and follow Slack's one-time consent link. Claude Code uses its own Anthropic login. To forget the saved Manager login or switch accounts, run the launch command with `--logout` appended.
+
 ## Architecture
 
 - **MCP Transports**: Both local `stdio` (`apps/backend/dist/mcp/stdio.js`) and remote `Streamable HTTP` (`POST/GET /mcp`).

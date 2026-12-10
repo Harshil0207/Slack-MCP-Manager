@@ -1,0 +1,24 @@
+name: Test Claude terminal launcher
+on:
+  push:
+    paths: ['cli/**', 'apps/frontend/package.json', '.github/workflows/claude-launcher.yml']
+  pull_request:
+    paths: ['cli/**', 'apps/frontend/package.json', '.github/workflows/claude-launcher.yml']
+permissions:
+  contents: read
+jobs:
+  launcher:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix cli --ignore-scripts
+      - run: npm test --prefix cli
+      - run: npm run pack:launcher --workspace @slack-mcp/frontend
+      - run: npx --yes ./apps/frontend/public/slack-mcp-claude-1.0.0.tgz --help

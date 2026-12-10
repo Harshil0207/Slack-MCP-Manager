@@ -1,0 +1,16 @@
+{
+  "name": "slack-mcp-claude",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Launch Claude Code with your Slack MCP Manager workspaces",
+  "type": "module",
+  "bin": { "slack-mcp-claude": "bin.mjs" },
+  "files": ["bin.mjs", "session.mjs", "mcp.json", "npm-shrinkwrap.json"],
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test" },
+  "dependencies": {
+    "@napi-rs/keyring": "2.1.2",
+    "cross-spawn": "7.0.6",
+    "prompts": "2.4.2"
+  }
+}
