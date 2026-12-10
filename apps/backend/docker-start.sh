@@ -2,11 +2,15 @@
 # Hosted (Docker) start: create/update the tables in PostgreSQL, then start the backend.
 set -e
 
-# Use a dedicated PostgreSQL schema so tables from older versions in "public" are never touched.
-case "$DATABASE_URL" in
-  *schema=*) DATABASE_URL=$(printf '%s' "$DATABASE_URL" | sed 's/schema=[^\&]*/schema=slackmcp/') ;;
-  *\?*)      DATABASE_URL="${DATABASE_URL}&schema=slackmcp" ;;
-  *)         DATABASE_URL="${DATABASE_URL}?schema=slackmcp" ;;
+# Use the configured schema for existing deployments and default new ones to slackmcp.
+case "${DATABASE_URL#*\?}" in
+  schema=*|*\&schema=*) ;;
+  *)
+    case "$DATABASE_URL" in
+      *\?*) DATABASE_URL="${DATABASE_URL}&schema=slackmcp" ;;
+      *)    DATABASE_URL="${DATABASE_URL}?schema=slackmcp" ;;
+    esac
+    ;;
 esac
 export DATABASE_URL
 

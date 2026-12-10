@@ -28,6 +28,22 @@ describe('Express REST & MCP HTTP Security Integration', () => {
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 
+  it('persists the dashboard cookie until the issued session token expires', async () => {
+    const user = { id: 'user-1', email: 'dev@example.com', name: 'Dev' };
+    vi.spyOn(prisma.user, 'findUnique').mockResolvedValue(null);
+    vi.spyOn(prisma.user, 'create').mockResolvedValue(user as never);
+
+    const res = await request(app)
+      .post('/api/auth/register')
+      .send({ email: user.email, name: user.name, password: 'test-password-123' });
+
+    expect(res.status).toBe(201);
+    const token = jwt.verify(res.body.data.token, process.env.JWT_SECRET!) as jwt.JwtPayload;
+    expect(res.headers['set-cookie']).toEqual([
+      expect.stringContaining(`Expires=${new Date(token.exp! * 1000).toUTCString()}`),
+    ]);
+  });
+
   it('answers malformed JSON with 400, not 500', async () => {
     const res = await request(app)
       .post('/api/auth/login')

@@ -72,7 +72,7 @@ export default function RegisterPage() {
               type="text"
               {...register('name')}
               className="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm"
-              placeholder="Harsh"
+              placeholder="Name"
             />
             {errors.name && (
               <p className="mt-1 text-xs text-rose-400">{errors.name.message}</p>

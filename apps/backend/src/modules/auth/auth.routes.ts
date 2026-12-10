@@ -1,4 +1,5 @@
-import { Router, type Request, type Response, type NextFunction } from 'express';
+import { Router, type CookieOptions, type Request, type Response, type NextFunction } from 'express';
+import jwt from 'jsonwebtoken';
 import { LoginSchema, RegisterSchema } from '@slack-mcp/shared';
 import { validateBody } from '../../middleware/validate.js';
 import { requireAuth } from '../../middleware/auth.js';
@@ -7,13 +8,23 @@ import { getEnv } from '../../config/env.js';
 
 export const authRouter = Router();
 
-function setAuthCookie(res: Response, token: string): void {
+function authCookieOptions(): CookieOptions {
   const isProd = getEnv().NODE_ENV === 'production';
-  res.cookie('slack_mcp_token', token, {
+  return {
     httpOnly: true,
     secure: isProd,
     sameSite: isProd ? 'none' : 'lax',
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+  };
+}
+
+function setAuthCookie(res: Response, token: string): void {
+  const payload = jwt.decode(token, { complete: true })?.payload;
+  const expires = typeof payload === 'object' && typeof payload.exp === 'number'
+    ? new Date(payload.exp * 1000)
+    : undefined;
+  res.cookie('slack_mcp_token', token, {
+    ...authCookieOptions(),
+    expires,
   });
 }
 
@@ -48,7 +59,7 @@ authRouter.post(
 );
 
 authRouter.post('/logout', (_req: Request, res: Response) => {
-  res.clearCookie('slack_mcp_token');
+  res.clearCookie('slack_mcp_token', authCookieOptions());
   res.json({ ok: true });
 });
 

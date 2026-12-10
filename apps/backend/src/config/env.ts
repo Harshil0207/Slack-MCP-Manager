@@ -41,7 +41,7 @@ const EnvSchema = z.object({
   FRONTEND_URL: z.string().default('http://localhost:3000'),
   DATABASE_URL: z.string().min(1),
   JWT_SECRET: z.string().min(16).default('dev-jwt-secret-change-in-production-32chars'),
-  JWT_EXPIRES_IN: z.string().default('7d'),
+  JWT_EXPIRES_IN: z.string().default('30d'),
   MCP_API_TOKEN_SECRET: z.string().min(16).default('dev-mcp-secret-change-in-production-32chars'),
   VAULT_ACTIVE_KEY_VERSION: z.coerce.number().int().positive().default(1),
   VAULT_ENCRYPTION_KEY_V1: z.string().min(32).default('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'),
