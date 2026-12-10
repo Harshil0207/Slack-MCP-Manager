@@ -25,11 +25,11 @@ Security keys (JWT, encryption) are generated automatically on each user's machi
 
 Set the desktop package version and update the npm lockfile together. Push the
 reviewed commit to main, wait for its desktop workflow to pass, then tag that commit.
-For example, with the desktop package at version 1.0.3:
+For example, with the desktop package at version 1.0.4:
 
 ```bash
-git tag v1.0.3
-git push origin v1.0.3
+git tag v1.0.4
+git push origin v1.0.4
 ```
 
 The tag runs native builds for Windows x64, macOS Intel and Apple Silicon, and
