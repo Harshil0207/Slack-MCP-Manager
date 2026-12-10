@@ -74,10 +74,46 @@ jobs:
           sudo apt-get install -y rpm ruby ruby-dev build-essential xvfb xauth libgtk-3-0t64 libnss3 libasound2t64 libgbm1
           sudo gem install fpm --version 1.17.0 --no-document
       - name: Package native installers
+        if: matrix.platform != 'windows' || github.ref_type != 'tag'
         run: npm run dist --workspace @slack-mcp/desktop -- --${{ matrix.arch }}
         env:
           USE_SYSTEM_FPM: 'true'
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Stage Windows release payload
+        if: matrix.platform == 'windows' && github.ref_type == 'tag'
+        run: npm run stage --workspace @slack-mcp/desktop
+      - name: Sign and package Windows release
+        if: matrix.platform == 'windows' && github.ref_type == 'tag'
+        working-directory: apps/desktop
+        shell: pwsh
+        env:
+          AZURE_CLIENT_ID: ${{ vars.WINDOWS_SIGNING_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.WINDOWS_SIGNING_TENANT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.WINDOWS_SIGNING_CLIENT_SECRET }}
+          WINDOWS_SIGNING_ENDPOINT: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
+          WINDOWS_SIGNING_ACCOUNT: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+          WINDOWS_SIGNING_PROFILE: ${{ vars.WINDOWS_SIGNING_PROFILE }}
+          WINDOWS_SIGNING_SUBJECT: ${{ vars.WINDOWS_SIGNING_SUBJECT }}
+        run: |
+          foreach ($name in 'AZURE_CLIENT_ID','AZURE_TENANT_ID','AZURE_CLIENT_SECRET','WINDOWS_SIGNING_ENDPOINT','WINDOWS_SIGNING_ACCOUNT','WINDOWS_SIGNING_PROFILE','WINDOWS_SIGNING_SUBJECT') {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+              throw "Missing $name. Configure Windows release signing as described in docs/RELEASE-GUIDE.md."
+            }
+          }
+          Install-Module ArtifactSigning -RequiredVersion 0.1.22 -Scope CurrentUser -Repository PSGallery -Force
+          npm exec -- electron-builder --win --x64 --publish never -c.forceCodeSigning=true -c.win.signtoolOptions.sign=./scripts/sign-windows.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify signed Windows downloads and application
+        if: matrix.platform == 'windows' && github.ref_type == 'tag'
+        working-directory: apps/desktop
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_SUBJECT: ${{ vars.WINDOWS_SIGNING_SUBJECT }}
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          foreach ($file in "release/Slack-MCP-Manager-Setup-$version-win-x64.exe", "release/Slack-MCP-Manager-Portable-$version-win-x64.exe", 'release/win-unpacked/Multi-Workspace Slack MCP Manager.exe') {
+            ./scripts/verify-windows-signature.ps1 -Path $file
+          }
       - name: Smoke test packaged Windows app
         if: matrix.platform == 'windows'
         shell: pwsh

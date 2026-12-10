@@ -29,6 +29,9 @@
       "package.json"
     ],
     "win": {
+      "signtoolOptions": {
+        "signingHashAlgorithms": ["sha256"]
+      },
       "target": [
         {
           "target": "nsis",

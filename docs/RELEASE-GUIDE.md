@@ -8,7 +8,7 @@
 | **You (publisher)** | A GitHub account with push access to the repo (builds and hosts the installers for free) | Yes |
 | **You (publisher)** | **No Slack key, no database, no Redis, no server.** Never put your own Slack secret in the app | — |
 | You, optional | Apple Developer ID certificate (US$99/yr) for notarized macOS builds | Removes the macOS "unidentified developer" warning |
-| You, optional | Windows code-signing certificate (OV/EV or Azure Trusted Signing) | Removes the SmartScreen warning |
+| Windows publisher | Identity-validated, publicly trusted code-signing certificate | Required for tagged Windows releases |
 
 Security keys (JWT, encryption) are generated automatically on each user's machine at first launch.
 
@@ -41,10 +41,43 @@ available on pull requests and main builds.
 
 Downloads are available at https://github.com/Harshil0207/Slack-MCP-Manager/releases.
 
-## 4. Optional: remove the security warnings (code signing)
+## 4. Windows release signing
 
-Add these as GitHub repository **Secrets**, then electron-builder signs automatically in CI:
-- macOS: `CSC_LINK` (base64 .p12 Developer ID cert), `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`
-  (and set `"identity": null` → remove it, add `"notarize": true` in `apps/desktop/package.json` → `build.mac`).
-- Windows: `WIN_CSC_LINK` (base64 .pfx), `WIN_CSC_KEY_PASSWORD`.
-Unsigned apps work; users just click through the warning once.
+This workflow uses Microsoft Artifact Signing. The publisher must complete identity
+validation and create a production **Public Trust** certificate profile. Check
+Microsoft's eligibility requirements for your country and publisher type before
+enrolling. Another public-distribution option is a CA-issued OV or EV code-signing
+certificate with a hardware-protected key. That option requires the CA's signing
+integration in place of the Microsoft signing hook. [Microsoft signing options](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options)
+
+Grant the release service principal the **Artifact Signing Certificate Profile
+Signer** role on the specific certificate profile. Protect the release tags and
+restrict repository write access to trusted maintainers. In GitHub's Actions
+settings configure the following values. [Microsoft setup guide](https://learn.microsoft.com/azure/artifact-signing/quickstart)
+
+| GitHub setting | Value |
+|---|---|
+| Variable `WINDOWS_SIGNING_TENANT_ID` | Microsoft Entra tenant ID |
+| Variable `WINDOWS_SIGNING_CLIENT_ID` | Service principal's application ID |
+| Secret `WINDOWS_SIGNING_CLIENT_SECRET` | Service principal's client secret |
+| Variable `WINDOWS_SIGNING_ENDPOINT` | Signing account's regional HTTPS endpoint |
+| Variable `WINDOWS_SIGNING_ACCOUNT` | Artifact Signing account name |
+| Variable `WINDOWS_SIGNING_PROFILE` | Public Trust certificate profile name |
+| Variable `WINDOWS_SIGNING_SUBJECT` | Full verified publisher subject DN, in the format returned by Windows `SignerCertificate.Subject` |
+
+Use a new version and matching tag for the first signed release. Electron Builder
+signs the app and uninstaller before packaging, then signs both the Setup and
+Portable EXEs. Signing uses SHA-256 and an RFC 3161 timestamp. The tagged Windows
+job checks the embedded signature, trusted chain, publisher subject and timestamp
+before uploading the artifacts used for release checksums. A missing credential
+or failed verification blocks publication. Branch and PR builds can run unsigned.
+
+For a downloaded EXE, use **Properties → Digital Signatures → Details** to check
+Windows' validation and the publisher. Version 1.0.6 was distributed unsigned.
+New signed downloads can still receive SmartScreen reputation warnings. [Microsoft SmartScreen guidance](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
+
+## 5. Optional macOS signing
+
+For Developer ID signing and notarization, configure the macOS packaging job with
+`CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and
+`APPLE_TEAM_ID`, and enable signing and notarization in the macOS build configuration.

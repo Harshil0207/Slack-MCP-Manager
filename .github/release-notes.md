@@ -24,7 +24,7 @@ Now fully standalone: install, launch, and connect your own Slack app. No Docker
 - A Slack app of your own (https://api.slack.com/apps). In **OAuth & Permissions → Redirect URLs** add exactly `https://localhost:4000/api/slack/oauth/callback`, plus bot scopes `channels:read, groups:read, channels:history, groups:history, chat:write, users:read, team:read` and user scope `search:read`.
 
 ## Installing
-- **Windows:** run the installer. If SmartScreen appears, choose **More info → Run anyway** (the app is not code-signed yet).
+- **Windows:** use a release with a valid publisher signature. In the EXE's Properties, open **Digital Signatures**, select the publisher and check **Details** before opening the file.
 - **macOS:** open the `.dmg` and drag the app to **Applications**. The app is not signed, so the first time, right-click it and choose **Open**.
 - **Linux:** `chmod +x` the AppImage and run it, or install the `.deb` / `.rpm`.
 
