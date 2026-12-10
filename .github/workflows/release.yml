@@ -58,6 +58,11 @@ jobs:
             exit 1
           fi
       - run: npm ci
+      - name: Validate Electron Builder configuration
+        run: >-
+          node -e "require('app-builder-lib/out/util/config/config')
+          .validateConfiguration(require('./apps/desktop/package.json').build, {add(){}})
+          .catch(error => { console.error(error.message); process.exitCode = 1 })"
       - run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: '1'

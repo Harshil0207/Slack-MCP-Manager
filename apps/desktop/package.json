@@ -1,6 +1,6 @@
 {
   "name": "@slack-mcp/desktop",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": true,
   "description": "Multi-Workspace Slack MCP Manager Desktop App",
   "author": {
@@ -52,9 +52,15 @@
     "artifactName": "Slack-MCP-Manager-${version}-${os}-${arch}.${ext}",
     "linux": {
       "target": ["AppImage", "deb", "rpm"],
-      "packageName": "slack-mcp-manager",
       "category": "Utility",
       "maintainer": "Harshil <harshilgohil2703@gmail.com>"
+    },
+    "deb": {
+      "packageName": "slack-mcp-manager"
+    },
+    "rpm": {
+      "packageName": "slack-mcp-manager",
+      "compression": "gz"
     },
     "extraResources": [
       {
