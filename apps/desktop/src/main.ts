@@ -375,7 +375,9 @@ async function startServices(
     userEnv.DESKTOP_DASHBOARD_URL ||
     process.env.CLOUD_DASHBOARD_URL ||
     process.env.DESKTOP_DASHBOARD_URL ||
-    (userEnv.USE_LOCAL_BACKEND === 'true' ? '' : DEFAULT_CLOUD_DASHBOARD_URL);
+    ((userEnv.USE_LOCAL_BACKEND ?? process.env.USE_LOCAL_BACKEND) === 'true'
+      ? ''
+      : DEFAULT_CLOUD_DASHBOARD_URL);
 
   const cloudApiUrl =
     userEnv.CLOUD_GATEWAY_URL ||

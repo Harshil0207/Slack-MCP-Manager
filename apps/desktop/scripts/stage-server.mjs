@@ -24,7 +24,9 @@ const be = path.join(out, 'backend');
 copy(path.join(repo, 'apps/backend/dist'), path.join(be, 'apps/backend/dist'));
 copy(path.join(repo, 'packages/shared/dist'), path.join(be, 'packages/shared/dist'));
 copy(path.join(repo, 'packages/database/dist'), path.join(be, 'packages/database/dist'));
-copy(path.join(repo, 'packages/database/prisma'), path.join(be, 'packages/database/prisma'));
+for (const entry of ['schema.prisma', 'migrations']) {
+  copy(path.join(repo, 'packages/database/prisma', entry), path.join(be, 'packages/database/prisma', entry));
+}
 for (const f of ['packages/shared/package.json', 'packages/database/package.json', 'apps/backend/package.json']) {
   copy(path.join(repo, f), path.join(be, f));
 }

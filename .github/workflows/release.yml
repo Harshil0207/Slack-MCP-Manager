@@ -1,50 +1,159 @@
 name: Build and test desktop releases
 
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'apps/**'
+      - 'packages/**'
+      - 'package*.json'
+      - 'tsconfig.base.json'
   push:
-    tags:
-      - 'v*'
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - '.github/workflows/release.yml'
+      - 'apps/**'
+      - 'packages/**'
+      - 'package*.json'
+      - 'tsconfig.base.json'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   build:
-    name: Build (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
+    name: Build (${{ matrix.platform }}-${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: windows, os: windows-latest }
-          - { name: macos,   os: macos-latest }
-          - { name: linux,   os: ubuntu-latest }
+          - { platform: windows, arch: x64, runner: windows-2025 }
+          - { platform: macos, arch: x64, runner: macos-15-intel }
+          - { platform: macos, arch: arm64, runner: macos-15 }
+          - { platform: linux, arch: x64, runner: ubuntu-24.04 }
+          - { platform: linux, arch: arm64, runner: ubuntu-24.04-arm }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - name: Install dependencies
+      - name: Verify version and runner architecture
         shell: bash
-        # Lockfiles made on one OS can miss optional native packages for another; fall back if so.
-        run: npm ci || (rm -f package-lock.json && npm install --no-audit --no-fund)
-      - name: Generate Prisma client
-        run: npm run db:generate
-      - name: Build all workspaces
-        run: npm run build
-      - name: Install rpm tooling (linux)
-        if: matrix.name == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y rpm
-      - name: Package desktop app
-        run: npm run dist --workspace @slack-mcp/desktop
-      - name: List artifacts
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          node -e 'if (process.arch !== process.env.TARGET_ARCH) throw new Error("Unexpected runner architecture: " + process.arch)'
+          version=$(node -p 'require("./apps/desktop/package.json").version')
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Expected tag v$version, got $GITHUB_REF_NAME"
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+      - run: npm test
+      - name: Install Linux packaging and smoke-test tools
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm ruby ruby-dev build-essential xvfb xauth libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+          sudo gem install fpm --version 1.17.0 --no-document
+      - name: Package native installers
+        run: npm run dist --workspace @slack-mcp/desktop -- --${{ matrix.arch }}
+        env:
+          USE_SYSTEM_FPM: 'true'
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Smoke test packaged Windows app
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          SMOKE_TEST: '1'
+          SMOKE_OUTPUT: ${{ runner.temp }}\smoke.txt
+        run: |
+          $exe = 'apps/desktop/release/win-unpacked/Multi-Workspace Slack MCP Manager.exe'
+          $process = Start-Process -FilePath $exe -WindowStyle Hidden -Wait -PassThru
+          if (!(Test-Path $env:SMOKE_OUTPUT)) { throw 'The packaged app did not write a smoke report' }
+          Get-Content $env:SMOKE_OUTPUT
+          if ($process.ExitCode -ne 0 -or !(Select-String -Path $env:SMOKE_OUTPUT -Pattern '^SMOKE_OK$' -Quiet)) {
+            throw "Smoke test failed (exit $($process.ExitCode))"
+          }
+      - name: Smoke test packaged macOS app
+        if: matrix.platform == 'macos'
         shell: bash
-        run: ls -la apps/desktop/release
+        env:
+          SMOKE_TEST: '1'
+        run: |
+          apps=(apps/desktop/release/mac*/*.app)
+          "${apps[0]}/Contents/MacOS/Multi-Workspace Slack MCP Manager"
+      - name: Smoke test Linux AppImage
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          SMOKE_TEST: '1'
+        run: |
+          installers=(apps/desktop/release/*.AppImage)
+          chmod +x "${installers[0]}"
+          xvfb-run -a "${installers[0]}" --appimage-extract-and-run --no-sandbox
+      - name: Start local dashboard and gateway from Linux AppImage
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          SLACK_SETUP_SKIP: '1'
+          USE_LOCAL_BACKEND: 'true'
+        run: |
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/app-config"
+          installers=(apps/desktop/release/*.AppImage)
+          xvfb-run -a "${installers[0]}" --appimage-extract-and-run --no-sandbox > "$RUNNER_TEMP/app.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true; cat "$RUNNER_TEMP/app.log"' EXIT
+          for attempt in {1..45}; do
+            if curl -fsS --max-time 2 http://localhost:3000/login >/dev/null 2>&1 &&
+               curl -fsS --max-time 2 http://localhost:4000/api/health | jq -e '.ok and .data.database == "connected"'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Verify installer set
+        shell: bash
+        env:
+          TARGET_PLATFORM: ${{ matrix.platform }}
+        run: |
+          shopt -s nullglob
+          cd apps/desktop/release
+          case "$TARGET_PLATFORM" in
+            windows)
+              setup=(*-Setup-*.exe)
+              portable=(*-Portable-*.exe)
+              [[ ${#setup[@]} -eq 1 && ${#portable[@]} -eq 1 ]]
+              ;;
+            macos)
+              images=(*.dmg)
+              [[ ${#images[@]} -eq 1 ]]
+              hdiutil verify "${images[0]}"
+              ;;
+            linux)
+              images=(*.AppImage)
+              debs=(*.deb)
+              rpms=(*.rpm)
+              [[ ${#images[@]} -eq 1 && ${#debs[@]} -eq 1 && ${#rpms[@]} -eq 1 ]]
+              dpkg-deb --info "${debs[0]}"
+              rpm -qp "${rpms[0]}"
+              ;;
+          esac
       - uses: actions/upload-artifact@v4
         with:
-          name: desktop-${{ matrix.name }}
+          name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
           path: |
             apps/desktop/release/*.exe
             apps/desktop/release/*.dmg
@@ -53,73 +162,36 @@ jobs:
             apps/desktop/release/*.rpm
           if-no-files-found: error
 
-      # ---- Smoke test the PACKAGED app (finds bundled server, loads native DB engine) ----
-      - name: Smoke test packaged app (windows)
-        if: matrix.name == 'windows'
-        shell: pwsh
-        env:
-          SMOKE_TEST: '1'
-          SMOKE_OUTPUT: ${{ runner.temp }}\smoke.txt
-        run: |
-          $exe = "apps/desktop/release/win-unpacked/Multi-Workspace Slack MCP Manager.exe"
-          $p = Start-Process -FilePath $exe -Wait -PassThru
-          if (Test-Path $env:SMOKE_OUTPUT) { Get-Content $env:SMOKE_OUTPUT } else { Write-Host "No smoke output file written" }
-          if ($p.ExitCode -ne 0) { throw "Smoke test failed ($($p.ExitCode))" }
-      - name: Smoke test packaged app (macos)
-        if: matrix.name == 'macos'
-        shell: bash
-        env:
-          SMOKE_TEST: '1'
-        run: |
-          dir=$(ls -d apps/desktop/release/mac*/ | head -n1)
-          "$dir/Multi-Workspace Slack MCP Manager.app/Contents/MacOS/Multi-Workspace Slack MCP Manager"
-      - name: Smoke test packaged app (linux)
-        if: matrix.name == 'linux'
-        shell: bash
-        env:
-          SMOKE_TEST: '1'
-        run: |
-          sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libnss3 libasound2t64 libgbm1
-          bin=$(find apps/desktop/release/linux-unpacked -maxdepth 1 -type f -executable -size +50M | head -n1)
-          echo "Using $bin"
-          xvfb-run -a "$bin" --no-sandbox
-
-  # Real end-to-end run of the packaged Linux app (SQLite is built in: no external services).
-  e2e-linux:
-    name: End-to-end (linux)
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: desktop-linux, path: dist }
-      - name: Run AppImage, wait for backend and dashboard
-        shell: bash
-        env:
-          SLACK_SETUP_SKIP: '1'   # CI has no Slack app; skip the first-run credentials window
-        run: |
-          sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libnss3 libasound2t64 libgbm1 libfuse2t64 || true
-          chmod +x dist/*x64.AppImage
-          xvfb-run -a dist/*x64.AppImage --appimage-extract-and-run --no-sandbox > app.log 2>&1 &
-          ok=0
-          for i in $(seq 1 90); do
-            if curl -fs http://127.0.0.1:3000 >/dev/null && curl -s -o /dev/null http://127.0.0.1:4000; then ok=1; break; fi
-            sleep 2
-          done
-          cat app.log
-          test "$ok" = 1 || { echo "App did not come up"; exit 1; }
-          echo "Dashboard (3000) and backend (4000) are up"
-
   release:
-    name: Draft GitHub release
-    needs: [build, e2e-linux]
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
+    name: Publish GitHub Release
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { path: assets, pattern: desktop-*, merge-multiple: true }
-      - uses: softprops/action-gh-release@v2
         with:
-          draft: true          # you review and publish manually
-          name: ${{ github.ref_name }}
-          body_path: .github/release-notes.md
-          files: assets/*
+          path: assets
+          pattern: desktop-*
+          merge-multiple: true
+      - name: Check and publish all installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          cd assets
+          installers=(*)
+          [[ ${#installers[@]} -eq 10 ]]
+          sha256sum "${installers[@]}" > SHA256SUMS.txt
+          if gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft > "$RUNNER_TEMP/release-state"; then
+            if [[ $(cat "$RUNNER_TEMP/release-state") == false ]]; then
+              echo "Release $GITHUB_REF_NAME is already published"
+              exit 0
+            fi
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes
+          fi
+          gh release upload "$GITHUB_REF_NAME" "${installers[@]}" SHA256SUMS.txt --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false

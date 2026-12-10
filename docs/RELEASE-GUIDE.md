@@ -23,14 +23,23 @@ Security keys (JWT, encryption) are generated automatically on each user's machi
 
 ## 3. Publishing a release
 
+Set the desktop package version and update the npm lockfile together. Push the
+reviewed commit to main, wait for its desktop workflow to pass, then tag that commit.
+For example, with the desktop package at version 1.0.2:
+
 ```bash
-git add -A && git commit -m "Standalone SQLite build v1.0.2"
-git push origin main
-git tag v1.0.2 && git push origin v1.0.2     # starts the Windows / macOS / Linux builds
+git tag v1.0.2
+git push origin v1.0.2
 ```
-GitHub Actions (≈15–25 min) builds, smoke-tests, and creates a **draft** release. Open
-GitHub → Releases → v1.0.2 → **Publish release**. Download links are then:
-`https://github.com/<owner>/<repo>/releases/download/v1.0.2/<file name>`.
+
+The tag runs native builds for Windows x64, macOS Intel and Apple Silicon, and
+Linux x64 and ARM64. The workflow publishes the GitHub Release automatically
+after all builds, tests, and package checks pass. The release includes the NSIS
+installer and portable EXE, both DMGs, and both architectures of the AppImage,
+DEB, and RPM, plus a SHA-256 checksum manifest. Workflow artifacts are also
+available on pull requests and main builds.
+
+Downloads are available at https://github.com/Harshil0207/Slack-MCP-Manager/releases.
 
 ## 4. Optional: remove the security warnings (code signing)
 
