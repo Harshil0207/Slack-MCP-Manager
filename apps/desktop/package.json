@@ -1,6 +1,6 @@
 {
   "name": "@slack-mcp/desktop",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "Multi-Workspace Slack MCP Manager Desktop App",
   "author": {
@@ -20,6 +20,7 @@
     "appId": "com.slackmcp.manager",
     "productName": "Multi-Workspace Slack MCP Manager",
     "electronVersion": "35.7.5",
+    "npmRebuild": false,
     "directories": {
       "output": "release"
     },
