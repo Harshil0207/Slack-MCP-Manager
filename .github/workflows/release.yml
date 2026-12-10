@@ -30,7 +30,7 @@ jobs:
   build:
     name: Build (${{ matrix.platform }}-${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: ${{ matrix.platform == 'macos' && github.ref_type == 'tag' && 180 || 35 }}
     strategy:
       fail-fast: false
       matrix:
@@ -74,14 +74,46 @@ jobs:
           sudo apt-get install -y rpm ruby ruby-dev build-essential xvfb xauth libgtk-3-0t64 libnss3 libasound2t64 libgbm1
           sudo gem install fpm --version 1.17.0 --no-document
       - name: Package native installers
-        if: matrix.platform != 'windows' || github.ref_type != 'tag'
+        if: matrix.platform == 'linux' || github.ref_type != 'tag'
         run: npm run dist --workspace @slack-mcp/desktop -- --${{ matrix.arch }}
         env:
           USE_SYSTEM_FPM: 'true'
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - name: Stage Windows release payload
-        if: matrix.platform == 'windows' && github.ref_type == 'tag'
+      - name: Stage release payload before signing
+        if: matrix.platform != 'linux' && github.ref_type == 'tag'
         run: npm run stage --workspace @slack-mcp/desktop
+      - name: Sign the macOS app and distribution disk image
+        if: matrix.platform == 'macos' && github.ref_type == 'tag'
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.MAC_CERTIFICATE_P12_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+        run: |
+          : "${CSC_LINK:?Missing MAC_CERTIFICATE_P12_BASE64}" "${CSC_KEY_PASSWORD:?Missing MAC_CERTIFICATE_PASSWORD}"
+          npm exec -- electron-builder --mac --${{ matrix.arch }} --publish never -c.forceCodeSigning=true
+      - name: Notarize and staple the final macOS download
+        if: matrix.platform == 'macos' && github.ref_type == 'tag'
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          : "${APPLE_ID:?Missing APPLE_ID}" "${APPLE_APP_SPECIFIC_PASSWORD:?Missing APPLE_APP_SPECIFIC_PASSWORD}" "${APPLE_TEAM_ID:?Missing APPLE_TEAM_ID}"
+          images=(release/*.dmg)
+          [[ ${#images[@]} -eq 1 && -f "${images[0]}" ]]
+          auth=(--apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID")
+          receipt="$RUNNER_TEMP/notarization.json"
+          if ! xcrun notarytool submit "${images[0]}" "${auth[@]}" --wait --output-format json > "$receipt" ||
+             ! jq -e '.status == "Accepted"' "$receipt"; then
+            id=$(jq -r '.id // empty' "$receipt")
+            if [[ -n "$id" ]]; then xcrun notarytool log "$id" "${auth[@]}"; fi
+            exit 1
+          fi
+          xcrun stapler staple "${images[0]}"
+          xcrun stapler validate "${images[0]}"
       - name: Sign and package Windows release
         if: matrix.platform == 'windows' && github.ref_type == 'tag'
         working-directory: apps/desktop
@@ -114,28 +146,42 @@ jobs:
           foreach ($file in "release/Slack-MCP-Manager-Setup-$version-win-x64.exe", "release/Slack-MCP-Manager-Portable-$version-win-x64.exe", 'release/win-unpacked/Multi-Workspace Slack MCP Manager.exe') {
             ./scripts/verify-windows-signature.ps1 -Path $file
           }
-      - name: Smoke test packaged Windows app
+      - name: Install and smoke test the Windows Setup EXE
         if: matrix.platform == 'windows'
         shell: pwsh
         env:
           SMOKE_TEST: '1'
           SMOKE_OUTPUT: ${{ runner.temp }}\smoke.txt
+          WINDOWS_SIGNING_SUBJECT: ${{ vars.WINDOWS_SIGNING_SUBJECT }}
         run: |
-          $exe = 'apps/desktop/release/win-unpacked/Multi-Workspace Slack MCP Manager.exe'
+          $setup = @(Get-ChildItem apps/desktop/release/*-Setup-*.exe)
+          if ($setup.Count -ne 1) { throw 'Expected exactly one Setup installer' }
+          $installDir = Join-Path $env:RUNNER_TEMP 'Slack MCP installation test'
+          $installer = Start-Process -FilePath $setup[0].FullName -ArgumentList '/S','/currentuser',"/D=$installDir" -WindowStyle Hidden -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Setup failed (exit $($installer.ExitCode))" }
+          $exe = Join-Path $installDir 'Multi-Workspace Slack MCP Manager.exe'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            foreach ($name in 'Multi-Workspace Slack MCP Manager.exe','Uninstall Multi-Workspace Slack MCP Manager.exe') {
+              ./apps/desktop/scripts/verify-windows-signature.ps1 -Path (Join-Path $installDir $name)
+            }
+            Get-ChildItem -LiteralPath $installDir -File -Recurse | Where-Object { $_.Extension -in '.dll','.node','.exe' } | ForEach-Object {
+              ./apps/desktop/scripts/verify-windows-signature.ps1 -Path $_.FullName -AllowTrustedVendor
+            }
+          }
           $process = Start-Process -FilePath $exe -WindowStyle Hidden -Wait -PassThru
           if (!(Test-Path $env:SMOKE_OUTPUT)) { throw 'The packaged app did not write a smoke report' }
           Get-Content $env:SMOKE_OUTPUT
           if ($process.ExitCode -ne 0 -or !(Select-String -Path $env:SMOKE_OUTPUT -Pattern '^SMOKE_OK$' -Quiet)) {
             throw "Smoke test failed (exit $($process.ExitCode))"
           }
-      - name: Smoke test packaged macOS app
+      - name: Verify disk image and smoke test the installed macOS app
         if: matrix.platform == 'macos'
         shell: bash
         env:
           SMOKE_TEST: '1'
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: |
-          apps=(apps/desktop/release/mac*/*.app)
-          "${apps[0]}/Contents/MacOS/Multi-Workspace Slack MCP Manager"
+          bash apps/desktop/scripts/test-macos-dmg.sh apps/desktop/release/*.dmg
       - name: Smoke test Linux AppImage
         if: matrix.platform == 'linux'
         shell: bash
@@ -181,7 +227,6 @@ jobs:
             macos)
               images=(*.dmg)
               [[ ${#images[@]} -eq 1 ]]
-              hdiutil verify "${images[0]}"
               ;;
             linux)
               images=(*.AppImage)

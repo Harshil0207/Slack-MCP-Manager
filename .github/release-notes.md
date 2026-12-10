@@ -25,7 +25,7 @@ Now fully standalone: install, launch, and connect your own Slack app. No Docker
 
 ## Installing
 - **Windows:** use a release with a valid publisher signature. In the EXE's Properties, open **Digital Signatures**, select the publisher and check **Details** before opening the file.
-- **macOS:** open the `.dmg` and drag the app to **Applications**. The app is not signed, so the first time, right-click it and choose **Open**.
+- **macOS:** choose a Developer ID–signed and notarized release for your processor, open the `.dmg` and drag the app to **Applications**. This older release predates notarization.
 - **Linux:** `chmod +x` the AppImage and run it, or install the `.deb` / `.rpm`.
 
 Report problems at https://github.com/Harshil0207/Slack-MCP-Manager/issues

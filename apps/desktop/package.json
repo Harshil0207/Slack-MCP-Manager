@@ -29,6 +29,8 @@
       "package.json"
     ],
     "win": {
+      "signDlls": true,
+      "signExts": [".node"],
       "signtoolOptions": {
         "signingHashAlgorithms": ["sha256"]
       },
@@ -50,7 +52,13 @@
     "mac": {
       "target": ["dmg"],
       "category": "public.app-category.productivity",
-      "identity": null
+      "type": "distribution",
+      "hardenedRuntime": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist"
+    },
+    "dmg": {
+      "sign": true
     },
     "artifactName": "Slack-MCP-Manager-${version}-${os}-${arch}.${ext}",
     "linux": {

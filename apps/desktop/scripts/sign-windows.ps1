@@ -1,5 +1,14 @@
 param([Parameter(Mandatory)][string]$Path)
 $ErrorActionPreference = 'Stop'
+# Retain upstream signatures on shipped native libraries. A broken signature
+# should fail the release before the publisher signs anything over it.
+if ([IO.Path]::GetExtension($Path) -in '.dll','.node') {
+    $existing = Get-AuthenticodeSignature -LiteralPath $Path
+    if ($existing.Status -ne 'NotSigned') {
+        & "$PSScriptRoot/verify-windows-signature.ps1" -Path $Path -AllowTrustedVendor
+        return
+    }
+}
 Import-Module ArtifactSigning -RequiredVersion 0.1.22
 
 $options = @{
